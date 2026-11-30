@@ -4,12 +4,12 @@
  * Слой специально отделён: позже сюда можно добавить облачную синхронизацию.
  */
 import * as SQLite from 'expo-sqlite';
-import type { PetCat } from './cats';
+import type { PetCat, Treat } from './cats';
 import type { Category, Completion, Priority, Repeat, Settings, Subtask, Task } from './types';
 
 let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 export const DEFAULT_CATEGORIES: Omit<Category, 'id'>[] = [
   { name: 'Учёба', color: '#5B8CFF', icon: 'school', isCustom: false },
@@ -53,7 +53,34 @@ async function migrate(db: SQLite.SQLiteDatabase) {
   if (version >= SCHEMA_VERSION) return;
   if (version < 1) await migrateV1(db);
   if (version < 2) await migrateV2(db);
+  if (version < 3) await migrateV3(db);
   await db.execAsync(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+}
+
+/** Версия 3: одежда и домики, журнал коробок, мешки корма. */
+async function migrateV3(db: SQLite.SQLiteDatabase) {
+  const cols = await db.getAllAsync<{ name: string }>('PRAGMA table_info(cats)');
+  if (!cols.some((c) => c.name === 'outfit')) await db.execAsync('ALTER TABLE cats ADD COLUMN outfit TEXT');
+  if (!cols.some((c) => c.name === 'house')) await db.execAsync('ALTER TABLE cats ADD COLUMN house TEXT');
+  await db.execAsync(`
+    CREATE TABLE IF NOT EXISTS items (
+      id TEXT PRIMARY KEY,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS box_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      created_at TEXT NOT NULL,
+      cost INTEGER NOT NULL,
+      kind TEXT NOT NULL,
+      result TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS treats (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      created_at TEXT NOT NULL,
+      food INTEGER NOT NULL,
+      water INTEGER NOT NULL
+    );
+  `);
 }
 
 /** Версия 2: коллекция котиков; двое стартовых котиков бесплатно. */
@@ -159,11 +186,16 @@ export interface Snapshot {
   settings: Settings;
   achievements: Record<string, string>;
   pets: PetCat[];
+  /** Полученные украшения (одежда и домики). */
+  items: string[];
+  /** Сколько XP потрачено на коробки (новым способом, через журнал). */
+  boxSpent: number;
+  treats: Treat[];
 }
 
 export async function loadAll(): Promise<Snapshot> {
   const db = await getDb();
-  const [taskRows, subRows, catRows, compRows, xpRow, settingRows, achRows, petRows] = await Promise.all([
+  const [taskRows, subRows, catRows, compRows, xpRow, settingRows, achRows, petRows, itemRows, boxRow, treatRows] = await Promise.all([
     db.getAllAsync<TaskRow>('SELECT * FROM tasks ORDER BY id'),
     db.getAllAsync<{ id: number; task_id: number; title: string; done_date: string | null; position: number }>(
       'SELECT * FROM subtasks ORDER BY position, id',
@@ -181,7 +213,12 @@ export async function loadAll(): Promise<Snapshot> {
     db.getFirstAsync<{ total: number | null }>('SELECT SUM(amount) AS total FROM xp_events'),
     db.getAllAsync<{ key: string; value: string }>('SELECT * FROM settings'),
     db.getAllAsync<{ id: string; unlocked_at: string }>('SELECT * FROM achievements'),
-    db.getAllAsync<{ id: number; breed: string; variant: number; name: string; cost: number; created_at: string }>('SELECT * FROM cats ORDER BY id'),
+    db.getAllAsync<{ id: number; breed: string; variant: number; name: string; cost: number; created_at: string; outfit: string | null; house: string | null }>(
+      'SELECT * FROM cats ORDER BY id',
+    ),
+    db.getAllAsync<{ id: string }>('SELECT id FROM items ORDER BY created_at'),
+    db.getFirstAsync<{ total: number | null }>('SELECT SUM(cost) AS total FROM box_log'),
+    db.getAllAsync<{ created_at: string; food: number; water: number }>('SELECT * FROM treats ORDER BY created_at'),
   ]);
 
   const subsByTask = new Map<number, Subtask[]>();
@@ -232,7 +269,19 @@ export async function loadAll(): Promise<Snapshot> {
     totalXp: xpRow?.total ?? 0,
     settings,
     achievements,
-    pets: petRows.map((p) => ({ id: p.id, breed: p.breed, variant: p.variant, name: p.name, cost: p.cost, createdAt: p.created_at })),
+    pets: petRows.map((p) => ({
+      id: p.id,
+      breed: p.breed,
+      variant: p.variant,
+      name: p.name,
+      cost: p.cost,
+      createdAt: p.created_at,
+      outfit: p.outfit ?? null,
+      house: p.house ?? null,
+    })),
+    items: itemRows.map((i) => i.id),
+    boxSpent: boxRow?.total ?? 0,
+    treats: treatRows.map((t) => ({ at: t.created_at, food: t.food, water: t.water })),
   };
 }
 
@@ -392,6 +441,40 @@ export async function addPet(breed: string, variant: number, name: string, cost:
     new Date().toISOString(),
   );
   return r.lastInsertRowId;
+}
+
+/** Записать открытие коробки и её результат одной транзакцией. */
+export async function recordBox(
+  cost: number,
+  result: { kind: 'cat'; breed: string; variant: number; name: string } | { kind: 'item'; item: string } | { kind: 'treat'; food: number; water: number },
+): Promise<number | null> {
+  const db = await getDb();
+  const now = new Date().toISOString();
+  let petId: number | null = null;
+  await db.withTransactionAsync(async () => {
+    const label = result.kind === 'cat' ? result.breed : result.kind === 'item' ? result.item : 'treat';
+    await db.runAsync('INSERT INTO box_log (created_at, cost, kind, result) VALUES (?, ?, ?, ?)', now, cost, result.kind, label);
+    if (result.kind === 'cat') {
+      const r = await db.runAsync(
+        'INSERT INTO cats (breed, variant, name, cost, created_at) VALUES (?, ?, ?, 0, ?)',
+        result.breed,
+        result.variant,
+        result.name,
+        now,
+      );
+      petId = r.lastInsertRowId;
+    } else if (result.kind === 'item') {
+      await db.runAsync('INSERT OR IGNORE INTO items (id, created_at) VALUES (?, ?)', result.item, now);
+    } else {
+      await db.runAsync('INSERT INTO treats (created_at, food, water) VALUES (?, ?, ?)', now, result.food, result.water);
+    }
+  });
+  return petId;
+}
+
+export async function setPetGear(id: number, field: 'outfit' | 'house', value: string | null) {
+  const db = await getDb();
+  await db.runAsync(`UPDATE cats SET ${field === 'outfit' ? 'outfit' : 'house'} = ? WHERE id = ?`, value, id);
 }
 
 export async function renamePet(id: number, name: string) {

@@ -1,26 +1,49 @@
 import { router } from 'expo-router';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Easing, Modal, Pressable, Text, TextInput, View } from 'react-native';
+import { Animated, Easing, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { CatArt, FOOD_COLOR, Need, WATER_COLOR } from '../components/Cat';
 import { Button, Card, Gap, Icon, IconButton, Row, Screen, T } from '../components/ui';
-import { BOX_PRICE, BREEDS, FOOD_BY_PRIORITY, PetCat, RARITY, WATER_PER_TASK, breedOf, catMood, catStates, lookOf } from '../lib/cats';
+import {
+  BOX_ODDS,
+  BOX_PRICE,
+  BREEDS,
+  BoxResult,
+  FOOD_BY_PRIORITY,
+  ITEMS,
+  PetCat,
+  RARITY,
+  TREAT_FOOD,
+  TREAT_WATER,
+  WATER_PER_TASK,
+  breedOf,
+  catMood,
+  catStates,
+  itemDef,
+  lookOf,
+  sizeOf,
+} from '../lib/cats';
 import { useApp } from '../store';
 import { radius, space } from '../theme';
 
+/** Котик для картинок предметов в коллекции. */
+const MODEL: PetCat = { id: 0, breed: 'domestic', variant: 0, name: '', cost: 0, createdAt: '', outfit: null, house: null };
+
 export default function CatsScreen() {
-  const { colors: c, data, today, wallet, openBox, renamePet } = useApp();
+  const { colors: c, data, today, wallet, openBox, renamePet, setPetGear } = useApp();
   // today в зависимостях — чтобы сытость пересчитывалась при смене дня.
-  const states = useMemo(() => catStates(data.completions, data.pets), [data.completions, data.pets, today]);
+  const states = useMemo(() => catStates(data.completions, data.pets, new Date(), data.treats), [data.completions, data.pets, data.treats, today]);
   const found = new Set(data.pets.map((p) => p.breed));
-  const [reveal, setReveal] = useState<PetCat | null>(null);
+  const owned = new Set(data.items);
+  const [reveal, setReveal] = useState<{ result: BoxResult; petId: number | null } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [wardrobe, setWardrobe] = useState<{ pet: PetCat; kind: 'outfit' | 'house' } | null>(null);
 
   const buy = async () => {
     if (busy) return;
     setBusy(true);
     try {
-      const pet = await openBox();
-      if (pet) setReveal(pet);
+      const r = await openBox();
+      if (r) setReveal(r);
     } finally {
       setBusy(false);
     }
@@ -34,8 +57,8 @@ export default function CatsScreen() {
       </Row>
       <Gap h={space.sm} />
       <T v="dim">
-        Котики гуляют по твоим задачам. Выполнил задачу — котик получает корм 🐟 и воду 💧. Каждый день они снова проголодаются. Чтобы
-        переименовать котика, нажми на его имя.
+        Котики живут на твоих задачах и ходят друг к другу в гости. Выполнил задачу — котик получает корм 🐟 и воду 💧. Нажми на имя, чтобы
+        переименовать, а кнопки ниже — чтобы одеть котика и выбрать ему домик.
       </T>
       <Gap h={space.md} />
 
@@ -47,8 +70,8 @@ export default function CatsScreen() {
               <Icon name="gift" size={26} color={c.accent2} />
             </View>
             <View>
-              <T v="h3">Коробка с котиком</T>
-              <T v="small">Случайная порода и окрас</T>
+              <T v="h3">Коробка-сюрприз</T>
+              <T v="small">Котик, одежда или домик</T>
             </View>
           </Row>
           <View style={{ alignItems: 'flex-end' }}>
@@ -57,11 +80,16 @@ export default function CatsScreen() {
           </View>
         </Row>
         <Button
-          title={wallet >= BOX_PRICE ? `Открыть за ${BOX_PRICE} XP` : `Нужно ${BOX_PRICE} XP — выполни задачи`}
+          title={wallet >= BOX_PRICE ? `Открыть за ${BOX_PRICE} XP` : `Нужно ${BOX_PRICE} XP (ещё ${BOX_PRICE - wallet})`}
           icon="sparkles"
           disabled={wallet < BOX_PRICE || busy}
           onPress={buy}
         />
+        <Row style={{ justifyContent: 'space-around' }}>
+          <Odds icon="paw" label="Котик" value={BOX_ODDS.cat} />
+          <Odds icon="shirt" label="Одежда" value={BOX_ODDS.outfit} />
+          <Odds icon="home" label="Домик" value={BOX_ODDS.house} />
+        </Row>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
           {(Object.keys(RARITY) as (keyof typeof RARITY)[]).map((k) => (
             <View key={k} style={{ alignItems: 'center' }}>
@@ -70,7 +98,10 @@ export default function CatsScreen() {
             </View>
           ))}
         </View>
-        <T v="small">Уровень от покупки не падает: XP тратится из отдельного кошелька.</T>
+        <T v="small">
+          Повтор не пропадает: повторный котик превращается в мешок корма (всем котикам +{TREAT_FOOD} 🐟 и +{TREAT_WATER} 💧) или в новое
+          украшение, повторное украшение — в мешок корма. Уровень от покупки не падает.
+        </T>
       </Card>
 
       <Gap />
@@ -82,17 +113,25 @@ export default function CatsScreen() {
           const breed = breedOf(s.cat);
           const moodColor = mood.level === 'happy' ? c.success : mood.level === 'ok' ? c.accent2 : mood.level === 'hungry' ? c.warning : c.danger;
           return (
-            <Card key={s.cat.id} style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md }}>
-              <CatArt look={lookOf(s.cat)} width={104} />
-              <View style={{ flex: 1, gap: 5 }}>
-                <NameInput value={s.cat.name} onSave={(v) => renamePet(s.cat.id, v)} />
-                <Text style={{ color: RARITY[breed.rarity].color, fontSize: 11, fontWeight: '700' }}>
-                  {breed.name} · {RARITY[breed.rarity].label}
-                </Text>
-                <Text style={{ color: moodColor, fontSize: 12, fontWeight: '700' }}>{mood.text}</Text>
-                <Need icon="fish" value={s.food} color={FOOD_COLOR} />
-                <Need icon="water" value={s.water} color={WATER_COLOR} />
+            <Card key={s.cat.id} style={{ gap: space.sm, padding: space.md }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+                <View style={{ width: 112, alignItems: 'center' }}>
+                  <CatArt look={lookOf(s.cat)} width={Math.min(112, 86 * sizeOf(s.cat))} outfit={s.cat.outfit} />
+                </View>
+                <View style={{ flex: 1, gap: 5 }}>
+                  <NameInput value={s.cat.name} onSave={(v) => renamePet(s.cat.id, v)} />
+                  <Text style={{ color: RARITY[breed.rarity].color, fontSize: 11, fontWeight: '700' }}>
+                    {breed.name} · {RARITY[breed.rarity].label}
+                  </Text>
+                  <Text style={{ color: moodColor, fontSize: 12, fontWeight: '700' }}>{mood.text}</Text>
+                  <Need icon="fish" value={s.food} color={FOOD_COLOR} />
+                  <Need icon="water" value={s.water} color={WATER_COLOR} />
+                </View>
               </View>
+              <Row>
+                <GearButton icon="shirt" text={itemDef(s.cat.outfit)?.name ?? 'Одежда'} onPress={() => setWardrobe({ pet: s.cat, kind: 'outfit' })} />
+                <GearButton icon="home" text={itemDef(s.cat.house)?.name ?? 'Домик'} onPress={() => setWardrobe({ pet: s.cat, kind: 'house' })} />
+              </Row>
             </Card>
           );
         })}
@@ -100,32 +139,35 @@ export default function CatsScreen() {
 
       <Gap />
       <T v="label">
-        Коллекция пород · {found.size} / {BREEDS.length}
+        Породы · {found.size} / {BREEDS.length}
       </T>
       <Gap h={space.sm} />
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: space.sm }}>
+      <Grid>
         {BREEDS.map((b) => {
           const has = found.has(b.id);
           return (
-            <View
-              key={b.id}
-              style={{
-                width: '48.5%',
-                alignItems: 'center',
-                backgroundColor: c.surface,
-                borderRadius: radius.lg,
-                borderWidth: 1,
-                borderColor: has ? RARITY[b.rarity].color + '66' : c.border,
-                padding: space.sm,
-              }}
-            >
+            <Tile key={b.id} has={has} rarity={b.rarity} title={has ? b.name : '???'}>
               <CatArt look={b.looks[0]} width={112} silhouette={!has} color={c.mode === 'dark' ? '#000000' : '#2A2433'} />
-              <Text style={{ color: has ? c.text : c.textFaint, fontWeight: '700', fontSize: 13, textAlign: 'center' }}>{has ? b.name : '???'}</Text>
-              <Text style={{ color: RARITY[b.rarity].color, fontSize: 11, fontWeight: '700' }}>{RARITY[b.rarity].label}</Text>
-            </View>
+            </Tile>
           );
         })}
-      </View>
+      </Grid>
+
+      <Gap />
+      <T v="label">
+        Одежда и домики · {ITEMS.filter((i) => owned.has(i.id)).length} / {ITEMS.length}
+      </T>
+      <Gap h={space.sm} />
+      <Grid>
+        {ITEMS.map((i) => {
+          const has = owned.has(i.id);
+          return (
+            <Tile key={i.id} has={has} rarity={i.rarity} title={has ? i.name : '???'}>
+              <ItemArt id={i.id} silhouette={!has} />
+            </Tile>
+          );
+        })}
+      </Grid>
 
       <Gap />
       <Card style={{ gap: 6 }}>
@@ -136,16 +178,185 @@ export default function CatsScreen() {
         </T>
       </Card>
 
-      {reveal ? <Reveal pet={reveal} isNew={data.pets.filter((p) => p.breed === reveal.breed).length === 1} onClose={() => setReveal(null)} /> : null}
+      {reveal ? <Reveal data={reveal} pets={data.pets} onClose={() => setReveal(null)} /> : null}
+      {wardrobe ? (
+        <Wardrobe
+          pet={data.pets.find((p) => p.id === wardrobe.pet.id) ?? wardrobe.pet}
+          kind={wardrobe.kind}
+          owned={data.items}
+          onPick={(v) => setPetGear(wardrobe.pet.id, wardrobe.kind, v)}
+          onClose={() => setWardrobe(null)}
+        />
+      ) : null}
     </Screen>
   );
 }
 
-/** Окно «Выпал котик!» с анимацией. */
-function Reveal({ pet, isNew, onClose }: { pet: PetCat; isNew: boolean; onClose: () => void }) {
+function Odds({ icon, label, value }: { icon: string; label: string; value: number }) {
   const { colors: c } = useApp();
-  const breed = breedOf(pet);
-  const rar = RARITY[breed.rarity];
+  return (
+    <Row gap={4}>
+      <Icon name={icon} size={14} color={c.accent2} />
+      <T v="small">
+        {label} {value}%
+      </T>
+    </Row>
+  );
+}
+
+function GearButton({ icon, text, onPress }: { icon: string; text: string; onPress: () => void }) {
+  const { colors: c } = useApp();
+  return (
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => ({
+        flex: 1,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 6,
+        paddingVertical: 9,
+        borderRadius: radius.sm,
+        backgroundColor: pressed ? c.accentSoft : c.surface2,
+      })}
+    >
+      <Icon name={icon} size={15} color={c.accent2} />
+      <Text numberOfLines={1} style={{ color: c.text, fontSize: 12, fontWeight: '700', flexShrink: 1 }}>
+        {text}
+      </Text>
+    </Pressable>
+  );
+}
+
+function Grid({ children }: { children: React.ReactNode }) {
+  return <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: space.sm }}>{children}</View>;
+}
+
+function Tile({ has, rarity, title, children }: { has: boolean; rarity: keyof typeof RARITY; title: string; children: React.ReactNode }) {
+  const { colors: c } = useApp();
+  return (
+    <View
+      style={{
+        width: '48.5%',
+        alignItems: 'center',
+        backgroundColor: c.surface,
+        borderRadius: radius.lg,
+        borderWidth: 1,
+        borderColor: has ? RARITY[rarity].color + '66' : c.border,
+        padding: space.sm,
+      }}
+    >
+      {children}
+      <Text style={{ color: has ? c.text : c.textFaint, fontWeight: '700', fontSize: 13, textAlign: 'center' }}>{title}</Text>
+      <Text style={{ color: RARITY[rarity].color, fontSize: 11, fontWeight: '700' }}>{RARITY[rarity].label}</Text>
+    </View>
+  );
+}
+
+/** Картинка предмета: одежда — на котике, домик — со спящим котиком. */
+function ItemArt({ id, silhouette, width = 112, pet }: { id: string; silhouette?: boolean; width?: number; pet?: PetCat }) {
+  const { colors: c } = useApp();
+  const def = itemDef(id);
+  const model = pet ?? MODEL;
+  if (silhouette) {
+    return (
+      <View style={{ width, height: width * 0.7, alignItems: 'center', justifyContent: 'center' }}>
+        <Icon name={def?.kind === 'house' ? 'home' : 'shirt'} size={width * 0.32} color={c.mode === 'dark' ? '#000000' : '#2A2433'} />
+      </View>
+    );
+  }
+  return def?.kind === 'house' ? (
+    <CatArt look={lookOf(model)} width={width} pose={{ kind: 'lie' }} house={id} outfit={pet?.outfit} />
+  ) : (
+    <CatArt look={lookOf(model)} width={width} pose={{ kind: 'sit' }} outfit={id} />
+  );
+}
+
+/** Выбор одежды или домика для котика. */
+function Wardrobe({
+  pet,
+  kind,
+  owned,
+  onPick,
+  onClose,
+}: {
+  pet: PetCat;
+  kind: 'outfit' | 'house';
+  owned: string[];
+  onPick: (v: string | null) => void;
+  onClose: () => void;
+}) {
+  const { colors: c } = useApp();
+  const items = ITEMS.filter((i) => i.kind === kind && owned.includes(i.id));
+  const current = kind === 'outfit' ? pet.outfit : pet.house;
+  return (
+    <Modal transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
+      <Pressable style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)' }} onPress={onClose} />
+      <View
+        style={{
+          backgroundColor: c.surface,
+          borderTopLeftRadius: radius.xl,
+          borderTopRightRadius: radius.xl,
+          borderWidth: 1,
+          borderColor: c.border,
+          padding: space.lg,
+          gap: space.md,
+          maxHeight: '75%',
+        }}
+      >
+        <Row style={{ justifyContent: 'space-between' }}>
+          <T v="h2">
+            {kind === 'outfit' ? 'Одежда' : 'Домик'} для «{pet.name}»
+          </T>
+          <IconButton icon="close" onPress={onClose} />
+        </Row>
+        {items.length === 0 ? (
+          <T v="dim">
+            {kind === 'outfit' ? 'Одежды пока нет.' : 'Домиков пока нет.'} Они выпадают из коробки-сюрприза.
+          </T>
+        ) : null}
+        <ScrollView>
+          <Grid>
+            {[null, ...items.map((i) => i.id)].map((idv) => {
+              const active = (current ?? null) === idv;
+              return (
+                <Pressable
+                  key={idv ?? 'none'}
+                  onPress={() => onPick(idv)}
+                  style={{
+                    width: '48.5%',
+                    alignItems: 'center',
+                    padding: space.sm,
+                    borderRadius: radius.lg,
+                    backgroundColor: active ? c.accentSoft : c.surface2,
+                    borderWidth: 1.5,
+                    borderColor: active ? c.accent : 'transparent',
+                  }}
+                >
+                  {kind === 'outfit' ? (
+                    <CatArt look={lookOf(pet)} width={112} pose={{ kind: 'sit' }} outfit={idv} />
+                  ) : idv ? (
+                    <ItemArt id={idv} pet={pet} />
+                  ) : (
+                    <CatArt look={lookOf(pet)} width={112} pose={{ kind: 'lie' }} outfit={pet.outfit} />
+                  )}
+                  <Text style={{ color: c.text, fontWeight: '700', fontSize: 12 }}>
+                    {idv ? itemDef(idv)?.name : kind === 'outfit' ? 'Без одежды' : 'Без домика'}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </Grid>
+        </ScrollView>
+      </View>
+    </Modal>
+  );
+}
+
+/** Окно «Что выпало из коробки» с анимацией. */
+function Reveal({ data, pets, onClose }: { data: { result: BoxResult; petId: number | null }; pets: PetCat[]; onClose: () => void }) {
+  const { colors: c } = useApp();
+  const { result } = data;
   const scale = useRef(new Animated.Value(0.3)).current;
   const glow = useRef(new Animated.Value(0)).current;
   useEffect(() => {
@@ -159,6 +370,38 @@ function Reveal({ pet, isNew, onClose }: { pet: PetCat; isNew: boolean; onClose:
     loop.start();
     return () => loop.stop();
   }, [scale, glow]);
+
+  let rarity: keyof typeof RARITY = 'common';
+  let art: React.ReactNode = null;
+  let title = '';
+  let subtitle = '';
+  let note: string | null = null;
+  const dup = 'dupOf' in result && result.dupOf ? result.dupOf : null;
+  const dupName = dup ? (dup.kind === 'cat' ? BREEDS.find((b) => b.id === dup.id)?.name : itemDef(dup.id)?.name) : null;
+
+  if (result.kind === 'cat') {
+    const pet = pets.find((p) => p.id === data.petId) ?? { ...MODEL, breed: result.breed, variant: result.variant, name: result.name };
+    const breed = breedOf(pet);
+    rarity = breed.rarity;
+    art = <CatArt look={lookOf(pet)} width={Math.min(250, 200 * sizeOf(pet))} />;
+    title = pet.name;
+    subtitle = breed.name;
+    note = 'Новый котик! Он уже живёт на твоих задачах.';
+  } else if (result.kind === 'item') {
+    const def = itemDef(result.item)!;
+    rarity = def.rarity;
+    art = <ItemArt id={def.id} width={220} />;
+    title = def.name;
+    subtitle = def.kind === 'outfit' ? 'Одежда' : 'Домик';
+    note = dup ? `Повтор (${dupName}) превратился в украшение!` : 'Надеть можно в карточке котика.';
+  } else {
+    rarity = 'common';
+    art = <Text style={{ fontSize: 80 }}>🐟💧</Text>;
+    title = 'Мешок корма';
+    subtitle = `Все котики: +${TREAT_FOOD} корма и +${TREAT_WATER} воды`;
+    note = `Повтор (${dupName}) превратился в корм.`;
+  }
+  const rar = RARITY[rarity];
 
   return (
     <Modal transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
@@ -176,8 +419,8 @@ function Reveal({ pet, isNew, onClose }: { pet: PetCat; isNew: boolean; onClose:
             transform: [{ scale }],
           }}
         >
-          <Text style={{ color: rar.color, fontSize: 13, fontWeight: '900', letterSpacing: 2 }}>{rar.label.toUpperCase()}</Text>
-          <View style={{ alignItems: 'center', justifyContent: 'center' }}>
+          <Text style={{ color: rar.color, fontSize: 13, fontWeight: '900', letterSpacing: 2 }}>{result.kind === 'treat' ? 'ПОВТОР' : rar.label.toUpperCase()}</Text>
+          <View style={{ alignItems: 'center', justifyContent: 'center', minHeight: 160 }}>
             <Animated.View
               style={{
                 position: 'absolute',
@@ -188,11 +431,13 @@ function Reveal({ pet, isNew, onClose }: { pet: PetCat; isNew: boolean; onClose:
                 opacity: glow.interpolate({ inputRange: [0, 1], outputRange: [0.08, 0.22] }),
               }}
             />
-            <CatArt look={lookOf(pet)} width={230} />
+            {art}
           </View>
-          <Text style={{ color: c.text, fontSize: 24, fontWeight: '900' }}>{pet.name}</Text>
-          <T v="dim">{breed.name}</T>
-          {isNew ? <Text style={{ color: c.success, fontWeight: '800' }}>Новая порода в коллекции!</Text> : null}
+          <Text style={{ color: c.text, fontSize: 24, fontWeight: '900', textAlign: 'center' }}>{title}</Text>
+          <T v="dim" style={{ textAlign: 'center' }}>
+            {subtitle}
+          </T>
+          {note ? <Text style={{ color: c.success, fontWeight: '800', textAlign: 'center' }}>{note}</Text> : null}
           <Gap h={space.sm} />
           <Button title="Ура!" onPress={onClose} style={{ alignSelf: 'stretch' }} />
         </Animated.View>

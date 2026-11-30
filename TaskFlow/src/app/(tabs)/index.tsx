@@ -4,7 +4,7 @@ import { Pressable, Text, View } from 'react-native';
 import { CatArt, FOOD_COLOR, Need, WATER_COLOR } from '../../components/Cat';
 import { TaskCard } from '../../components/TaskCard';
 import { Card, EmptyState, Gap, Icon, ProgressBar, ProgressRing, Row, Screen, T } from '../../components/ui';
-import { BOX_PRICE, catMood, catStates, lookOf } from '../../lib/cats';
+import { BOX_PRICE, catMood, catStates, lookOf, sizeOf } from '../../lib/cats';
 import { DAILY_BONUS_XP, addDays, formatLong, occurrencesOn } from '../../lib/logic';
 import { useApp } from '../../store';
 import { space } from '../../theme';
@@ -28,7 +28,7 @@ export default function Home() {
     return list;
   }, [data.tasks, doneIndex, today]);
 
-  const cats = useMemo(() => catStates(data.completions, data.pets), [data.completions, data.pets, today]);
+  const cats = useMemo(() => catStates(data.completions, data.pets, new Date(), data.treats), [data.completions, data.pets, data.treats, today]);
   const hungry = cats.filter((s) => catMood(s).level === 'hungry' || catMood(s).level === 'starving').length;
 
   const done = occ.filter((o) => o.done).length;
@@ -115,7 +115,7 @@ export default function Home() {
           <View style={{ flexDirection: 'row', gap: space.md }}>
             {cats.slice(0, 3).map((s) => (
               <View key={s.cat.id} style={{ flex: 1, alignItems: 'center', gap: 4 }}>
-                <CatArt look={lookOf(s.cat)} width={72} />
+                <CatArt look={lookOf(s.cat)} width={Math.min(84, 64 * sizeOf(s.cat))} outfit={s.cat.outfit} />
                 <T v="small" style={{ fontWeight: '700' }}>{s.cat.name}</T>
                 <View style={{ width: '100%', gap: 3 }}>
                   <Need icon="fish" value={s.food} color={FOOD_COLOR} compact />

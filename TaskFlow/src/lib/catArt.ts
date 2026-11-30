@@ -43,6 +43,7 @@ const r1 = (v: number) => Math.round(v * 10) / 10;
 
 interface Ctx {
   look: CatLook;
+  outfit: OutfitLook | null;
   legW: number;
   legColor: string;
   tailColor: string;
@@ -50,21 +51,23 @@ interface Ctx {
   headColor: string;
 }
 
-function ctxOf(look: CatLook): Ctx {
+function ctxOf(look: CatLook, outfitId?: string | null): Ctx {
   const pointed = look.pattern === 'points';
   const legColor = pointed ? look.mark : look.coat;
+  const outfit = outfitId ? OUTFIT_LOOKS[outfitId] ?? null : null;
   return {
     look,
+    outfit,
     legW: look.fur === 'fluffy' ? 6.2 : look.fur === 'hairless' ? 4.6 : 5.4,
     legColor,
     tailColor: pointed ? look.mark : look.coat,
-    pawColor: look.pattern === 'tuxedo' ? WHITE : legColor,
+    pawColor: outfit?.boots ?? (look.pattern === 'tuxedo' ? WHITE : legColor),
     headColor: pointed ? look.mark : look.coat,
   };
 }
 
-export function catShapes(look: CatLook, pose: Pose = { kind: 'walk' }): Shape[] {
-  const ctx = ctxOf(look);
+export function catShapes(look: CatLook, pose: Pose = { kind: 'walk' }, outfit?: string | null): Shape[] {
+  const ctx = ctxOf(look, outfit);
   if (pose.kind === 'sit') return sitShapes(ctx, pose);
   if (pose.kind === 'lie') return lieShapes(ctx, pose);
   return walkShapes(ctx, pose);
@@ -137,7 +140,9 @@ function walkShapes(ctx: Ctx, pose: { phase?: number; mouthOpen?: boolean }): Sh
   }
   if (fur === 'hairless') s.push(stroke('M70 30 q2 2 1 5 M66.5 30.5 q2 2.2 1 5.4 M30 33 q3 1 5 0', shade(coat, -0.2), 0.8, { opacity: 0.7 }));
 
+  wear(s, ctx, 'walk', bob);
   head(s, ctx, 79.5, 26.5 + bob, { mouthOpen: pose.mouthOpen });
+  headwear(s, ctx, 79.5, 26.5 + bob);
   return s;
 }
 
@@ -181,9 +186,11 @@ function sitShapes(ctx: Ctx, pose: { mouthOpen?: boolean; groom?: number; swat?:
     for (const [x, y, r] of spots) s.push(ell(x, y, r * 1.25, r, mark));
   }
 
+  wear(s, ctx, 'sit', 0);
   const hx = grooming ? 63.5 : 60.5;
   const hy = grooming ? 28 + Math.max(0, lick) * 0.8 : pose.mouthOpen ? 22.5 : 23.5;
   head(s, ctx, hx, hy, { mouthOpen: pose.mouthOpen, eyesClosed: grooming, tongue: grooming && lick > 0.2 });
+  headwear(s, ctx, hx, hy);
   if (grooming) {
     // Лапка поднята к мордочке и двигается — котик умывается.
     s.push(stroke(`M62 42 C66 41 ${r1(70 + lick)} 38 ${r1(71 + lick)} ${r1(34 + lick * 0.8)}`, legColor, legW));
@@ -212,7 +219,9 @@ function lieShapes(ctx: Ctx, pose: { breath?: number }): Shape[] {
     const spots: [number, number, number][] = [[33, 51, 1.5], [40, 49.5, 1.4], [47, 51, 1.6], [54, 49.5, 1.4], [60, 52, 1.3], [37, 56.5, 1.2], [51, 56.5, 1.3]];
     for (const [x, y, r] of spots) s.push(ell(x, y, r * 1.25, r, mark));
   }
+  wear(s, ctx, 'lie', 0);
   head(s, ctx, 71.5, 52.5, { eyesClosed: true });
+  headwear(s, ctx, 71.5, 52.5);
   return s;
 }
 
@@ -242,7 +251,7 @@ function head(s: Shape[], ctx: Ctx, hx: number, hy: number, o: { eyesClosed?: bo
   s.push(ell(hx + 4.8, hy + 2.6, 3.4, 2.7, headColor));
   s.push(ell(hx - 1, hy + 4.6, 4.2, 2.6, headColor));
   if (fur === 'fluffy') s.push(path(`M${r1(hx - 5)} ${r1(hy + 3)} l-2.8 2.2 l2.8 0.6 l-1.6 2.6 l3 -0.8 Z`, headColor));
-  if (pattern === 'points') s.push(ell(hx - 3, hy + 7.5, 3.8, 3, coat));
+  if (pattern === 'points' && !ctx.outfit) s.push(ell(hx - 3, hy + 7.5, 3.8, 3, coat));
   if (pattern === 'stripes') s.push(stroke(`M${r1(hx - 1)} ${r1(hy - 5.6)} l0.4 2.6 M${r1(hx + 1.4)} ${r1(hy - 5.4)} l-0.2 2.4 M${r1(hx - 5.2)} ${r1(hy - 0.5)} l2.4 0.6`, mark, 1.1));
   if (pattern === 'tuxedo') s.push(ell(hx + 4.6, hy + 3.8, 2.6, 1.6, WHITE));
   const dark = isDark(headColor);
@@ -282,6 +291,242 @@ export function shade(hex: string, k: number): string {
 function isDark(hex: string): boolean {
   const n = parseInt(hex.slice(1), 16);
   return ((n >> 16) & 255) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11 < 90;
+}
+
+// ---------- Одежда ----------
+
+export interface OutfitLook {
+  /** Цвет ткани. */
+  cloth: string;
+  /** Отделка: снежинки, пуговицы, нашивка, полосы. */
+  decor: 'snow' | 'buttons' | 'patch' | 'fluff' | 'none';
+  decorColor: string;
+  /** Головной убор. */
+  head: 'helmet' | 'toque' | 'hood' | 'pharaoh' | null;
+  hoodColor?: string;
+  /** Комбинезон закрывает и заднюю часть тела. */
+  full?: boolean;
+  /** Цвет ботинок. */
+  boots?: string;
+  /** Воротник: высокий (свитер), шарфик (повар), ожерелье (фараон). */
+  collar?: 'turtle' | 'scarf' | 'usekh';
+  collarColor?: string;
+}
+
+export const OUTFIT_LOOKS: Record<string, OutfitLook> = {
+  astronaut: { cloth: '#E8ECF4', decor: 'patch', decorColor: '#8B5CF6', head: 'helmet', full: true, boots: '#9CA3AF' },
+  chef: { cloth: '#FFFFFF', decor: 'buttons', decorColor: '#9CA3AF', head: 'toque', collar: 'scarf', collarColor: '#EF4444' },
+  sweater: { cloth: '#1E2A5A', decor: 'snow', decorColor: '#FFFFFF', head: null, collar: 'turtle', collarColor: '#1A244E' },
+  winter: { cloth: '#1F3A5F', decor: 'none', decorColor: '#1F3A5F', head: 'hood', hoodColor: '#1F3A5F', full: true, boots: '#2563EB' },
+  fluffy: { cloth: '#F4F4F6', decor: 'fluff', decorColor: '#FFFFFF', head: 'hood', hoodColor: '#F4F4F6' },
+  pharaoh: { cloth: '#F3E3B5', decor: 'none', decorColor: '#D4A017', head: 'pharaoh', collar: 'usekh', collarColor: '#D4A017' },
+};
+
+type PoseKind = Pose['kind'];
+
+const GARMENT: Record<PoseKind, { torso: (b: number) => string; full: (b: number) => Shape[]; sleeve: Shape; collar: [number, number]; decor: [number, number][] }> = {
+  walk: {
+    torso: (b) =>
+      `M42 ${29 + b} C50 ${29.3 + b} 58 ${29.8 + b} 64 ${29 + b} C68 ${28 + b} 71 ${26.5 + b} 73.5 ${25 + b} L79.5 29.5 C80 36 77.5 42 74 46 C67 48.5 59 47.8 51 47.8 C46 47.8 43.5 46 42.5 42.5 C41.5 38 41 33 42 ${29 + b} Z`,
+    full: (b) => [
+      path(`M22 ${31 + b} C30 ${27.5 + b} 40 ${28 + b} 46 ${28.6 + b} L46 47.6 C40 48.4 31 48.5 24 45 C19 42 18.5 34.5 22 ${31 + b} Z`, ''),
+      ell(26.5, 38 + b, 7.5, 8.5, ''),
+    ],
+    sleeve: ell(69, 37, 6.8, 8.3, ''),
+    collar: [75.5, 30],
+    decor: [[52, 37], [62, 41], [69, 34], [47, 43]],
+  },
+  sit: {
+    torso: () => 'M46 33 C49 29 53 27 57 26.5 C62 25.5 66.5 31 65 42 C64 48 62 53 59.5 56 C54 55.5 49 52 47 47 C45.5 42 45 37 46 33 Z',
+    full: () => [ell(41, 50.5, 12.5, 11.5, ''), path('M32 58 C30 50 36 42 46 36 L48 56 L37 62.5 C34 62 32.5 60.5 32 58 Z', '')],
+    sleeve: ell(62.5, 44, 4.4, 6.2, ''),
+    collar: [58.5, 30.5],
+    decor: [[52, 40], [57, 33], [59, 48], [50, 47]],
+  },
+  lie: {
+    torso: () => 'M43 47.2 C50 46.4 58 46.6 64 48.5 C69 50.5 70.5 56 67 61 C60 62.6 50 62.6 43 62 C40 58 40 51 43 47.2 Z',
+    full: () => [ell(36, 54.5, 14, 8.2, ''), ell(31, 54, 10, 8, '')],
+    sleeve: ell(64, 59.5, 5, 3.4, ''),
+    collar: [66, 55],
+    decor: [[48, 54], [56, 51], [61, 56], [52, 58]],
+  },
+};
+
+function wear(s: Shape[], ctx: Ctx, kind: PoseKind, bob: number) {
+  const o = ctx.outfit;
+  if (!o) return;
+  const g = GARMENT[kind];
+  const fill = (sh: Shape): Shape => ({ t: sh.t, a: { ...sh.a, fill: o.cloth } });
+  if (o.full) for (const sh of g.full(bob)) s.push(fill(sh));
+  s.push(path(g.torso(bob), o.cloth));
+  s.push(fill(g.sleeve));
+  if (o.decor === 'snow') for (const [x, y] of g.decor.slice(0, 3)) s.push(...snowflake(x, y + bob, 2.2, o.decorColor));
+  if (o.decor === 'buttons') for (const [x, y] of g.decor) s.push(ell(x, y + bob, 0.9, 0.9, o.decorColor));
+  if (o.decor === 'patch') {
+    const [x, y] = g.decor[0];
+    s.push(ell(x, y + bob, 2.6, 2.6, o.decorColor));
+    s.push(ell(x, y + bob, 1, 1, '#FDE68A'));
+    const [x2, y2] = g.decor[3];
+    s.push(path(`M${x2 - 2} ${r1(y2 + bob - 1)} h4 v2 h-4 Z`, '#F97316'));
+  }
+  if (o.decor === 'fluff') for (const [x, y] of g.decor) s.push(ell(x, y + bob, 2, 1.6, '#E4E4EA'));
+  const [cx, cy] = g.collar;
+  if (o.collar === 'turtle') s.push(ell(cx, cy + bob, 3.6, 4.6, o.collarColor ?? o.cloth));
+  if (o.collar === 'scarf') {
+    s.push(ell(cx, cy + bob + 1, 3.4, 3, o.collarColor ?? '#EF4444'));
+    s.push(path(`M${cx} ${r1(cy + bob + 2)} l-1.5 5 l3 0 Z`, o.collarColor ?? '#EF4444'));
+  }
+  if (o.collar === 'usekh') {
+    s.push(ell(cx, cy + bob + 1, 6, 6.5, '#D4A017'));
+    s.push(ell(cx, cy + bob + 0.6, 4.7, 5.2, '#1E3A8A'));
+    s.push(ell(cx, cy + bob + 0.3, 3.5, 4, '#D4A017'));
+  }
+}
+
+function snowflake(x: number, y: number, r: number, color: string): Shape[] {
+  let d = '';
+  for (let k = 0; k < 3; k++) {
+    const a = (k * Math.PI) / 3;
+    d += `M${r1(x - r * Math.cos(a))} ${r1(y - r * Math.sin(a))} L${r1(x + r * Math.cos(a))} ${r1(y + r * Math.sin(a))} `;
+  }
+  return [stroke(d, color, 0.6)];
+}
+
+function headwear(s: Shape[], ctx: Ctx, hx: number, hy: number) {
+  const o = ctx.outfit;
+  if (!o || !o.head) return;
+  if (o.head === 'helmet') {
+    s.push(stroke(`M${r1(hx - 3)} ${r1(hy - 10)} l-1 -4`, '#C9CED8', 0.8));
+    s.push(ell(hx - 4, hy - 14.5, 1.2, 1.2, '#EF4444'));
+    s.push(ell(hx + 1.6, hy + 0.8, 11, 11, 'rgba(170,210,255,0.25)', { stroke: '#E8ECF4', strokeWidth: 1.8 }));
+    s.push(stroke(`M${r1(hx + 5)} ${r1(hy - 7)} q4 2.5 5 7`, 'rgba(255,255,255,0.75)', 1));
+    return;
+  }
+  if (o.head === 'toque') {
+    s.push(ell(hx - 3.2, hy - 11, 4, 3.6, '#FFFFFF'));
+    s.push(ell(hx + 1.2, hy - 12.6, 4.6, 4, '#FFFFFF'));
+    s.push(ell(hx + 4.4, hy - 10.2, 3.6, 3.2, '#FFFFFF'));
+    s.push(path(`M${r1(hx - 6)} ${r1(hy - 4)} L${r1(hx - 6.5)} ${r1(hy - 9.5)} L${r1(hx + 6.5)} ${r1(hy - 11)} L${r1(hx + 5.5)} ${r1(hy - 5.5)} Z`, '#F4F4F6'));
+    s.push(stroke(`M${r1(hx - 6.2)} ${r1(hy - 6)} L${r1(hx + 6)} ${r1(hy - 7.6)}`, '#E2E2EA', 0.8));
+    return;
+  }
+  if (o.head === 'hood') {
+    const c = o.hoodColor ?? o.cloth;
+    s.push(path(tri([[hx - 6, hy - 3.5], [hx - 4.5, hy - 12.5], [hx - 0.5, hy - 6]]), c));
+    s.push(path(tri([[hx - 1.5, hy - 6.5], [hx + 2, hy - 12.5], [hx + 4, hy - 4.2]]), c));
+    s.push(path(tri([[hx - 0.2, hy - 6.5], [hx + 1.8, hy - 10.6], [hx + 3, hy - 5.2]]), '#F9A8D4', { opacity: 0.7 }));
+    s.push(
+      path(
+        `M${r1(hx - 7.4)} ${r1(hy + 5)} C${r1(hx - 9)} ${r1(hy - 6)} ${r1(hx - 1)} ${r1(hy - 10)} ${r1(hx + 5)} ${r1(hy - 5.8)} L${r1(hx + 3.4)} ${r1(hy - 3.2)} C${r1(hx - 1)} ${r1(hy - 6)} ${r1(hx - 4.6)} ${r1(hy - 3)} ${r1(hx - 4.4)} ${r1(hy + 5)} Z`,
+        c,
+      ),
+    );
+    return;
+  }
+  if (o.head === 'pharaoh') {
+    s.push(
+      path(
+        `M${r1(hx - 7)} ${r1(hy + 7)} C${r1(hx - 9)} ${r1(hy - 6)} ${r1(hx - 1)} ${r1(hy - 10)} ${r1(hx + 5)} ${r1(hy - 5.5)} L${r1(hx + 3.5)} ${r1(hy - 3)} C${r1(hx - 1)} ${r1(hy - 5.5)} ${r1(hx - 4.4)} ${r1(hy - 2.5)} ${r1(hx - 4)} ${r1(hy + 7)} Z`,
+        '#111014',
+      ),
+    );
+    s.push(stroke(`M${r1(hx - 6.8)} ${r1(hy - 3.6)} Q${r1(hx - 1)} ${r1(hy - 8.4)} ${r1(hx + 5)} ${r1(hy - 5.4)}`, '#D4A017', 1.8));
+    s.push(ell(hx + 1.5, hy - 6.8, 1, 1, '#7C3AED'));
+  }
+}
+
+// ---------- Домики (рисуются за спящим котиком) ----------
+
+export interface HouseArt {
+  back: Shape[];
+  front: Shape[];
+  /** На сколько поднять котика (лежит внутри/сверху). */
+  lift: number;
+}
+
+export function houseShapes(id: string): HouseArt | null {
+  switch (id) {
+    case 'cushion':
+      return {
+        back: [ell(48, 60, 43, 8.5, '#6D28D9'), ell(48, 59, 38, 6, '#A78BFA')],
+        front: [path('M5 60 C9 68.5 87 68.5 91 60 C86 65 10 65 5 60 Z', '#5B21B6')],
+        lift: 2,
+      };
+    case 'box':
+      return {
+        back: [
+          path('M8 42 L88 42 L90 62 L6 62 Z', '#9A6635'),
+          path('M8 42 L1 33 L29 35.5 L32 42 Z', '#C8925A'),
+          path('M88 42 L97 33 L70 35.5 L66 42 Z', '#B9824B'),
+        ],
+        front: [path('M4 55 L92 55 L90 66 L6 66 Z', '#C8925A'), stroke('M40 55 v11', '#E9C79A', 3)],
+        lift: 4,
+      };
+    case 'house':
+      return {
+        back: [
+          path('M13 30 L87 30 L87 63 L13 63 Z', '#F59E0B'),
+          path('M7 33 L50 5 L93 33 Z', '#B91C1C'),
+          path('M38 63 L38 46 C38 37 62 37 62 46 L62 63 Z', '#3B1F2B'),
+          path('M19 37 h10 v9 h-10 Z', '#BAE6FD'),
+          path('M71 37 h10 v9 h-10 Z', '#BAE6FD'),
+        ],
+        front: [],
+        lift: 0,
+      };
+    case 'igloo':
+      return {
+        back: [
+          path('M8 63 C8 26 92 26 92 63 Z', '#E0F2FE'),
+          stroke('M13 52 C30 47 70 47 87 52 M22 40 C36 35 64 35 78 40 M30 49 V40 M50 46 V36 M70 49 V40 M24 62 V53 M76 62 V53', '#BAE6FD', 1),
+          path('M36 63 C36 47 64 47 64 63 Z', '#1E3A5F'),
+        ],
+        front: [],
+        lift: 0,
+      };
+    case 'rocket':
+      return {
+        back: [
+          path('M24 63 L34 44 L38 63 Z', '#EF4444'),
+          path('M76 63 L66 44 L62 63 Z', '#EF4444'),
+          path('M50 2 C64 14 66 34 63 63 L37 63 C34 34 36 14 50 2 Z', '#E8ECF4'),
+          path('M50 2 C57 8 60 14 61.5 20 L38.5 20 C40 14 43 8 50 2 Z', '#EF4444'),
+          ell(50, 31, 6, 6, '#94A3B8'),
+          ell(50, 31, 4.4, 4.4, '#7DD3FC'),
+        ],
+        front: [],
+        lift: 0,
+      };
+    case 'castle':
+      return {
+        back: [
+          path('M14 26 h14 v37 h-14 Z', '#7C3AED'),
+          path('M72 26 h14 v37 h-14 Z', '#7C3AED'),
+          path('M12 26 h4 v-4 h4 v4 h4 v-4 h4 v4 h2 v3 h-18 Z', '#6D28D9'),
+          path('M70 26 h4 v-4 h4 v4 h4 v-4 h4 v4 h2 v3 h-18 Z', '#6D28D9'),
+          path('M28 36 h44 v27 h-44 Z', '#8B5CF6'),
+          path('M28 36 h5 v-4 h5 v4 h6 v-4 h6 v4 h6 v-4 h6 v4 h5 v-4 h5 v4 Z', '#8B5CF6'),
+          path('M41 63 L41 50 C41 43 59 43 59 50 L59 63 Z', '#2E1065'),
+          stroke('M21 22 V10', '#C4B5FD', 1),
+          path('M21 10 l8 2.5 l-8 2.5 Z', '#F59E0B'),
+          stroke('M79 22 V10', '#C4B5FD', 1),
+          path('M79 10 l8 2.5 l-8 2.5 Z', '#F59E0B'),
+        ],
+        front: [],
+        lift: 0,
+      };
+    default:
+      return null;
+  }
+}
+
+/** Котик целиком: с одеждой и (если спит) в своём домике. */
+export function sceneShapes(look: CatLook, pose: Pose = { kind: 'walk' }, outfit?: string | null, house?: string | null): Shape[] {
+  const cat = catShapes(look, pose, outfit);
+  const h = pose.kind === 'lie' && house ? houseShapes(house) : null;
+  if (!h) return cat;
+  const lifted = h.lift ? cat.map((sh) => ({ t: sh.t, a: { ...sh.a, transform: `translate(0,${-h.lift})` } })) : cat;
+  return [...h.back, ...lifted, ...h.front];
 }
 
 // ---------- Пиксельная мышка (свой рисунок) ----------

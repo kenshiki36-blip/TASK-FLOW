@@ -4,7 +4,7 @@
 import React from 'react';
 import Svg, { Circle, Ellipse, Path } from 'react-native-svg';
 import { View } from 'react-native';
-import { CatLook, Pose, catShapes } from '../lib/catArt';
+import { CatLook, Pose, sceneShapes } from '../lib/catArt';
 import { Icon, ProgressBar, Row, T } from './ui';
 
 export const FOOD_COLOR = '#F59E0B';
@@ -28,8 +28,25 @@ export function Need({ icon, value, color, compact }: { icon: string; value: num
 }
 
 /** silhouette — тёмный силуэт без деталей (для ещё не найденных пород). */
-export function CatArt({ look, width = 80, silhouette, color, pose }: { look: CatLook; width?: number; silhouette?: boolean; color?: string; pose?: Pose }) {
-  const shapes = catShapes(look, pose);
+export function CatArt({
+  look,
+  width = 80,
+  silhouette,
+  color,
+  pose,
+  outfit,
+  house,
+}: {
+  look: CatLook;
+  width?: number;
+  silhouette?: boolean;
+  color?: string;
+  pose?: Pose;
+  outfit?: string | null;
+  /** Домик рисуется, только когда котик лежит. */
+  house?: string | null;
+}) {
+  const shapes = sceneShapes(look, pose, silhouette ? null : outfit, silhouette ? null : house);
   const h = (width * 70) / 100;
   return (
     <Svg width={width} height={h} viewBox="0 0 100 70">

@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import React, { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { catForTask, lookOf } from '../lib/cats';
+import { catForTask, lookOf, sizeOf } from '../lib/cats';
 import { REPEAT_LABELS, XP_BY_PRIORITY, isSubtaskDone, subtaskProgress } from '../lib/logic';
 import type { Occurrence } from '../lib/types';
 import { useApp } from '../store';
@@ -90,7 +90,9 @@ export function TaskCard({ occ, onLongPress }: { occ: Occurrence; onLongPress?: 
     </Pressable>
       {/* Живой котик над карточкой: гуляет, спит, играет */}
       {cat ? (
-        <LiveCat look={lookOf(cat)} label={done ? `${cat.name}: ням! 🐟💧` : cat.name} labelColor={done ? c.success : c.textFaint} />
+        <LiveCat
+          cat={{ look: lookOf(cat), outfit: cat.outfit, house: cat.house, size: sizeOf(cat), name: cat.name }}
+          label={done ? `${cat.name}: ням! 🐟💧` : cat.name} labelColor={done ? c.success : c.textFaint} />
       ) : null}
     </View>
   );

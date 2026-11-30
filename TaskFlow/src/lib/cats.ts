@@ -1,8 +1,8 @@
 /**
- * Котики. Котики «гуляют» по задачам; за выполнение задачи котик получает
- * корм и воду. Сытость со временем падает. Новых котиков разных пород
- * можно получить из коробки-сюрприза за 20 XP (уровень при этом не падает:
- * тратится отдельный кошелёк XP).
+ * Котики. Котики живут на задачах; за выполнение задачи котик получает
+ * корм и воду. Сытость со временем падает. Из коробки-сюрприза за 100 XP
+ * выпадает котик, одежда или домик (уровень при этом не падает: тратится
+ * отдельный кошелёк XP). Повтор превращается в мешок корма или в украшение.
  */
 import type { CatLook } from './catArt';
 import type { Completion, Priority } from './types';
@@ -22,6 +22,8 @@ export interface Breed {
   rarity: Rarity;
   /** Варианты окраса; при выпадении выбирается случайный. */
   looks: CatLook[];
+  /** Размер относительно обычного котика (мейн-кун крупнее). */
+  size?: number;
 }
 
 const L = (coat: string, mark: string, eye: string, ears: CatLook['ears'], fur: CatLook['fur'], pattern: CatLook['pattern']): CatLook => ({
@@ -55,14 +57,86 @@ export const BREEDS: Breed[] = [
   },
   { id: 'siamese', name: 'Сиамский', rarity: 'rare', looks: [L('#EDE3D1', '#4A3A30', '#60A5FA', 'normal', 'short', 'points')] },
   { id: 'bengal', name: 'Бенгальский', rarity: 'rare', looks: [L('#D9A55B', '#5A3A1E', '#84CC16', 'normal', 'short', 'spots'), L('#D8D4CC', '#4A4A52', '#60A5FA', 'normal', 'short', 'spots')] },
-  { id: 'mainecoon', name: 'Мейн-кун', rarity: 'epic', looks: [L('#8B6B4A', '#4A3423', '#FACC15', 'tufted', 'fluffy', 'stripes'), L('#C8C4BE', '#6E6A66', '#FACC15', 'tufted', 'fluffy', 'stripes')] },
+  { id: 'mainecoon', name: 'Мейн-кун', rarity: 'epic', size: 1.3, looks: [L('#8B6B4A', '#4A3423', '#FACC15', 'tufted', 'fluffy', 'stripes'), L('#C8C4BE', '#6E6A66', '#FACC15', 'tufted', 'fluffy', 'stripes')] },
   { id: 'persian', name: 'Персидский', rarity: 'epic', looks: [L('#F3F1EE', '#F3F1EE', '#F59E0B', 'normal', 'fluffy', 'none'), L('#E8C9A0', '#E8C9A0', '#F59E0B', 'normal', 'fluffy', 'none')] },
   { id: 'ragdoll', name: 'Рэгдолл', rarity: 'epic', looks: [L('#F1ECE4', '#7A6F6A', '#60A5FA', 'normal', 'fluffy', 'points')] },
   { id: 'sphynx', name: 'Сфинкс', rarity: 'legendary', looks: [L('#E9B9A8', '#E9B9A8', '#34D399', 'big', 'hairless', 'none'), L('#B9A6A8', '#B9A6A8', '#60A5FA', 'big', 'hairless', 'none')] },
   { id: 'savannah', name: 'Саванна', rarity: 'legendary', looks: [L('#D6B27A', '#3B2A1A', '#FACC15', 'big', 'short', 'spots')] },
 ];
 
-export const BOX_PRICE = 20;
+export const BOX_PRICE = 100;
+
+/** Одежда и домики — «украшения». */
+export interface ItemDef {
+  id: string;
+  kind: 'outfit' | 'house';
+  name: string;
+  rarity: Rarity;
+}
+
+export const ITEMS: ItemDef[] = [
+  { id: 'sweater', kind: 'outfit', name: 'Свитер со снежинкой', rarity: 'common' },
+  { id: 'fluffy', kind: 'outfit', name: 'Пушистая кофта', rarity: 'common' },
+  { id: 'chef', kind: 'outfit', name: 'Повар', rarity: 'rare' },
+  { id: 'winter', kind: 'outfit', name: 'Зимний комбинезон', rarity: 'rare' },
+  { id: 'astronaut', kind: 'outfit', name: 'Космонавт', rarity: 'epic' },
+  { id: 'pharaoh', kind: 'outfit', name: 'Фараон', rarity: 'legendary' },
+  { id: 'cushion', kind: 'house', name: 'Лежанка', rarity: 'common' },
+  { id: 'box', kind: 'house', name: 'Коробка', rarity: 'common' },
+  { id: 'house', kind: 'house', name: 'Домик', rarity: 'rare' },
+  { id: 'igloo', kind: 'house', name: 'Иглу', rarity: 'rare' },
+  { id: 'rocket', kind: 'house', name: 'Ракета', rarity: 'epic' },
+  { id: 'castle', kind: 'house', name: 'Замок', rarity: 'legendary' },
+];
+
+export function itemDef(id: string | null | undefined): ItemDef | undefined {
+  return ITEMS.find((i) => i.id === id);
+}
+
+/** Что лежит в коробке: шансы в процентах. */
+export const BOX_ODDS = { cat: 55, outfit: 25, house: 20 };
+
+/** Мешок корма за повтор: столько корма и воды получает каждый котик. */
+export const TREAT_FOOD = 40;
+export const TREAT_WATER = 40;
+
+export type BoxResult =
+  | { kind: 'cat'; breed: string; variant: number; name: string }
+  | { kind: 'item'; item: string; dupOf?: { kind: 'cat' | 'item'; id: string } }
+  | { kind: 'treat'; dupOf: { kind: 'cat' | 'item'; id: string } };
+
+function rollRarity(rnd: () => number): Rarity {
+  let r = rnd() * 100;
+  for (const k of Object.keys(RARITY) as Rarity[]) {
+    if (r < RARITY[k].chance) return k;
+    r -= RARITY[k].chance;
+  }
+  return 'common';
+}
+
+const pickFrom = <T,>(list: T[], rnd: () => number): T => list[Math.floor(rnd() * list.length) % list.length];
+
+/**
+ * Открыть коробку. ownedBreeds/ownedItems — что уже есть у игрока.
+ * Повторный котик превращается в мешок корма или в украшение, которого ещё нет;
+ * повторное украшение — в мешок корма.
+ */
+export function rollBox(ownedBreeds: Set<string>, ownedItems: Set<string>, rnd: () => number = Math.random): BoxResult {
+  const r = rnd() * 100;
+  if (r < BOX_ODDS.cat) {
+    const c = rollCat(rnd);
+    if (!ownedBreeds.has(c.breed)) return { kind: 'cat', ...c };
+    const missing = ITEMS.filter((i) => !ownedItems.has(i.id));
+    if (missing.length && rnd() < 0.5) return { kind: 'item', item: pickFrom(missing, rnd).id, dupOf: { kind: 'cat', id: c.breed } };
+    return { kind: 'treat', dupOf: { kind: 'cat', id: c.breed } };
+  }
+  const kind = r < BOX_ODDS.cat + BOX_ODDS.outfit ? 'outfit' : 'house';
+  const rarity = rollRarity(rnd);
+  const pool = ITEMS.filter((i) => i.kind === kind && i.rarity === rarity);
+  const item = pickFrom(pool.length ? pool : ITEMS.filter((i) => i.kind === kind), rnd);
+  if (ownedItems.has(item.id)) return { kind: 'treat', dupOf: { kind: 'item', id: item.id } };
+  return { kind: 'item', item: item.id };
+}
 
 export const CAT_NAMES = [
   'Пушок', 'Симба', 'Луна', 'Тиша', 'Боня', 'Ася', 'Кекс', 'Маркиз', 'Зефир', 'Соня', 'Тимоша', 'Плюша',
@@ -78,6 +152,20 @@ export interface PetCat {
   cost: number;
   /** Когда получен (ISO). Пустая строка — стартовый котик. */
   createdAt: string;
+  /** Надетая одежда и домик (id украшения) или null. */
+  outfit: string | null;
+  house: string | null;
+}
+
+/** Мешок корма: в момент at всем котикам +food и +water. */
+export interface Treat {
+  at: string;
+  food: number;
+  water: number;
+}
+
+export function sizeOf(cat: Pick<PetCat, 'breed'>): number {
+  return breedOf(cat).size ?? 1;
 }
 
 export function breedOf(cat: Pick<PetCat, 'breed'>): Breed {
@@ -91,15 +179,7 @@ export function lookOf(cat: Pick<PetCat, 'breed' | 'variant'>): CatLook {
 
 /** Случайная порода по шансам редкости; rnd — генератор чисел 0…1 (для тестов). */
 export function rollCat(rnd: () => number = Math.random): { breed: string; variant: number; name: string } {
-  let r = rnd() * 100;
-  let rarity: Rarity = 'common';
-  for (const k of Object.keys(RARITY) as Rarity[]) {
-    if (r < RARITY[k].chance) {
-      rarity = k;
-      break;
-    }
-    r -= RARITY[k].chance;
-  }
+  const rarity = rollRarity(rnd);
   const pool = BREEDS.filter((b) => b.rarity === rarity);
   const breed = pool[Math.floor(rnd() * pool.length) % pool.length];
   const variant = Math.floor(rnd() * breed.looks.length) % breed.looks.length;
@@ -108,8 +188,8 @@ export function rollCat(rnd: () => number = Math.random): { breed: string; varia
 }
 
 /** XP, который можно потратить на коробки: весь заработанный минус потраченный. */
-export function spendableXp(totalXp: number, cats: PetCat[]): number {
-  return totalXp - cats.reduce((sum, c) => sum + c.cost, 0);
+export function spendableXp(totalXp: number, cats: PetCat[], boxSpent = 0): number {
+  return totalXp - cats.reduce((sum, c) => sum + c.cost, 0) - boxSpent;
 }
 
 export const FOOD_BY_PRIORITY: Record<Priority, number> = { low: 15, medium: 30, high: 50 };
@@ -141,7 +221,7 @@ export interface CatState {
 
 const clamp = (v: number) => Math.max(0, Math.min(100, v));
 
-export function catStates(completions: Completion[], cats: PetCat[], now: Date = new Date()): CatState[] {
+export function catStates(completions: Completion[], cats: PetCat[], now: Date = new Date(), treats: Treat[] = []): CatState[] {
   type S = CatState & { t: number };
   const states = new Map<number, S>();
   for (const cat of cats) {
@@ -158,8 +238,22 @@ export function catStates(completions: Completion[], cats: PetCat[], now: Date =
     if (Number.isNaN(s.t) || t > s.t) s.t = t;
   };
 
-  const sorted = [...completions].sort((a, b) => a.completedAt.localeCompare(b.completedAt));
-  for (const c of sorted) {
+  type Ev = { at: string; c?: Completion; tr?: Treat };
+  const events: Ev[] = [...completions.map((c) => ({ at: c.completedAt, c })), ...treats.map((tr) => ({ at: tr.at, tr }))];
+  events.sort((a, b) => a.at.localeCompare(b.at));
+  for (const ev of events) {
+    if (ev.tr) {
+      // Мешок корма достаётся всем котикам, которые уже были.
+      const t = Date.parse(ev.tr.at);
+      for (const s of states.values()) {
+        if (s.cat.createdAt > ev.tr.at) continue;
+        decay(s, Number.isNaN(t) ? now.getTime() : t);
+        s.food = clamp(s.food + ev.tr.food);
+        s.water = clamp(s.water + ev.tr.water);
+      }
+      continue;
+    }
+    const c = ev.c!;
     const cat = catForTask(c.taskId, cats, c.completedAt);
     if (!cat) continue;
     const s = states.get(cat.id)!;

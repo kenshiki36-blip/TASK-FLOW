@@ -1,28 +1,30 @@
 /**
- * Живой котик над карточкой задачи. Сам выбирает, чем заняться:
- * гуляет, спит, мяукает, вылизывается, играет с клубком, гоняется за мышкой.
+ * Живые котики над карточкой задачи. На полоске живёт свой котик, а иногда
+ * в гости прыгает котик с соседней задачи. Один котик гуляет, спит (в своём
+ * домике), мяукает, вылизывается, играет с клубком, гоняется за мышкой.
+ * Вдвоём — здороваются, спят рядышком, догоняют друг друга, катают клубок.
  * Анимация останавливается, когда экран не виден или приложение свёрнуто.
  */
 import { useIsFocused } from 'expo-router';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { Animated, AppState, Easing, Text, View } from 'react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
-import { CatLook, Pose, mousePixels } from '../lib/catArt';
+import { Pose, mousePixels } from '../lib/catArt';
+import { CatActor, catWorld } from '../lib/catWorld';
 import { CatArt } from './Cat';
 
 export const CAT_W = 64;
-const CAT_H = (CAT_W * 70) / 100;
-/** Высота полосы над карточкой, где живёт котик. */
-export const STRIP_H = 50;
-const FLOOR = (62 / 70) * CAT_H; // где у рисунка «пол»
-const CAT_TOP = STRIP_H - FLOOR;
+/** Высота полосы над карточкой, где живут котики. */
+export const STRIP_H = 56;
+const FLOOR_K = 62 / 70; // где у рисунка «пол» (доля высоты)
 const YARN_R = 6.5;
 const MOUSE_SCALE = 1.4;
 const MOUSE_W = 22 * MOUSE_SCALE;
 const MOUSE_H = 9 * MOUSE_SCALE;
 
-type Act = 'walk' | 'sleep' | 'meow' | 'groom' | 'yarn' | 'mouse';
-const WEIGHTS: [Act, number][] = [
+type Solo = 'walk' | 'sleep' | 'meow' | 'groom' | 'yarn' | 'mouse';
+type Duo = 'greet' | 'sleepTogether' | 'chase' | 'yarnTogether';
+const SOLO: [Solo, number][] = [
   ['sleep', 3],
   ['walk', 3],
   ['groom', 2],
@@ -30,33 +32,77 @@ const WEIGHTS: [Act, number][] = [
   ['yarn', 1.6],
   ['mouse', 1.3],
 ];
+const DUO: [Duo, number][] = [
+  ['greet', 1],
+  ['sleepTogether', 1.6],
+  ['chase', 1.4],
+  ['yarnTogether', 1.4],
+];
+/** Шанс, что котик пойдёт в гости, когда он один. */
+const VISIT_CHANCE = 0.16;
 
-function pickAct(prev: Act | null): Act {
-  const list = WEIGHTS.filter(([a]) => a !== prev);
-  const total = list.reduce((s, [, w]) => s + w, 0);
+function pick<T>(list: [T, number][], prev: T | null): T {
+  const l = list.filter(([a]) => a !== prev);
+  const total = l.reduce((s, [, w]) => s + w, 0);
   let r = Math.random() * total;
-  for (const [a, w] of list) {
+  for (const [a, w] of l) {
     if (r < w) return a;
     r -= w;
   }
-  return 'walk';
+  return l[0][0];
 }
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
-export function LiveCat({ look, label, labelColor }: { look: CatLook; label: string; labelColor: string }) {
+interface Runtime {
+  x: Animated.Value;
+  y: Animated.Value;
+  op: Animated.Value;
+  xVal: number;
+}
+interface ViewState {
+  pose: Pose;
+  dir: 1 | -1;
+  bubble: string | null;
+}
+
+type OwnCat = Omit<CatActor, 'key' | 'homeStrip'>;
+
+export function LiveCat({ cat, label, labelColor }: { cat: OwnCat; label: string; labelColor: string }) {
+  const id = useId();
+  const ownKey = id + ':own';
   const focused = useIsFocused();
   const [appActive, setAppActive] = useState(AppState.currentState === 'active');
   const [width, setWidth] = useState(0);
-  const [pose, setPose] = useState<Pose>({ kind: 'lie' });
-  const [dir, setDir] = useState<1 | -1>(1);
-  const [bubble, setBubble] = useState<string | null>(null);
+  const widthRef = useRef(0);
+  const stripRef = useRef<React.ComponentRef<typeof View>>(null);
+  const yRef = useRef(0);
+
+  const [actors, setActors] = useState<CatActor[]>(() => [{ ...cat, key: ownKey, homeStrip: id }]);
+  const actorsRef = useRef(actors);
+  const setActorsSync = (fn: (l: CatActor[]) => CatActor[]) => {
+    actorsRef.current = fn(actorsRef.current);
+    setActors(actorsRef.current);
+  };
+  const [views, setViews] = useState<Record<string, ViewState>>({});
+  const viewsRef = useRef(views);
+  viewsRef.current = views;
+  const rt = useRef(new Map<string, Runtime>()).current;
+  const getRt = (key: string): Runtime => {
+    let r = rt.get(key);
+    if (!r) {
+      r = { x: new Animated.Value(-1), y: new Animated.Value(0), op: new Animated.Value(1), xVal: -1 };
+      rt.set(key, r);
+    }
+    return r;
+  };
+  const runningRef = useRef(false);
+  // Свежие данные своего котика (одежда, домик, имя могли поменяться).
+  const ownRef = useRef(cat);
+  ownRef.current = cat;
+
   const [toy, setToy] = useState<null | { kind: 'yarn' } | { kind: 'mouse'; color: number; dir: 1 | -1 }>(null);
   const [mouseFrame, setMouseFrame] = useState(0);
-
-  const x = useRef(new Animated.Value(-1)).current;
-  const xVal = useRef(-1);
-  const dirRef = useRef<1 | -1>(1);
   const toyX = useRef(new Animated.Value(0)).current;
   const toyOpacity = useRef(new Animated.Value(1)).current;
   const spin = useRef(new Animated.Value(0)).current;
@@ -68,22 +114,63 @@ export function LiveCat({ look, label, labelColor }: { look: CatLook; label: str
     return () => sub.remove();
   }, []);
 
-  const running = focused && appActive && width > CAT_W + 20;
+  const running = focused && appActive && width > CAT_W * 2;
+
+  /** Котик прыгает к нам на полоску (из гостей или в гости). */
+  const receive = (a: CatActor) => {
+    const r = getRt(a.key);
+    const w = CAT_W * a.size;
+    r.xVal = rand(0, Math.max(0, widthRef.current - w));
+    r.x.setValue(r.xVal);
+    setViews((v) => ({ ...v, [a.key]: { pose: { kind: 'sit' }, dir: Math.random() < 0.5 ? 1 : -1, bubble: null } }));
+    setActorsSync((l) => [...l.filter((x) => x.key !== a.key), a]);
+    catWorld.setLocation(a.homeStrip, id);
+    if (runningRef.current) {
+      r.y.setValue(-STRIP_H);
+      r.op.setValue(0);
+      Animated.parallel([
+        Animated.spring(r.y, { toValue: 0, friction: 6, tension: 80, useNativeDriver: true }),
+        Animated.timing(r.op, { toValue: 1, duration: 200, useNativeDriver: true }),
+      ]).start();
+    } else {
+      r.y.setValue(0);
+      r.op.setValue(1);
+    }
+  };
+  const receiveRef = useRef(receive);
+  receiveRef.current = receive;
 
   useEffect(() => {
     if (!running) return;
+    runningRef.current = true;
     let alive = true;
     const timers = new Set<ReturnType<typeof setTimeout>>();
     const intervals = new Set<ReturnType<typeof setInterval>>();
     const anims = new Set<Animated.CompositeAnimation>();
-    const maxX = width - CAT_W;
 
-    if (xVal.current < 0 || xVal.current > maxX) {
-      xVal.current = rand(0, maxX);
-      x.setValue(xVal.current);
+    catWorld.register({ id, get y() { return yRef.current; }, room: () => 2 - actorsRef.current.length, receive: (a) => receiveRef.current(a) });
+
+    // Свой котик дома? Если он «потерялся» в гостях (та задача исчезла) — возвращаем.
+    const ensureOwn = () => {
+      if (actorsRef.current.some((a) => a.key === ownKey)) return;
+      const at = catWorld.locationOf(id);
+      if (at && at !== id && catWorld.get(at)) return;
+      catWorld.setLocation(id, id);
+      setActorsSync((l) => [...l, { ...ownRef.current, key: ownKey, homeStrip: id }]);
+    };
+    ensureOwn();
+
+    const W = (a: CatActor) => CAT_W * a.size;
+    const maxXOf = (a: CatActor) => Math.max(0, width - W(a));
+    for (const a of actorsRef.current) {
+      const r = getRt(a.key);
+      if (r.xVal < 0 || r.xVal > maxXOf(a)) {
+        r.xVal = rand(0, maxXOf(a));
+        r.x.setValue(r.xVal);
+      }
     }
 
-    // Когда котик «выключен» (alive = false), обещания больше не выполняются — цепочка действий просто замирает.
+    // Когда alive = false, обещания больше не выполняются — цепочка действий замирает.
     const wait = (ms: number) =>
       new Promise<void>((resolve) => {
         if (!alive) return;
@@ -93,7 +180,6 @@ export function LiveCat({ look, label, labelColor }: { look: CatLook; label: str
         }, ms);
         timers.add(t);
       });
-
     const every = (ms: number, fn: (i: number) => void) => {
       let i = 0;
       const iv = setInterval(() => fn(++i), ms);
@@ -103,9 +189,9 @@ export function LiveCat({ look, label, labelColor }: { look: CatLook; label: str
         intervals.delete(iv);
       };
     };
-
     const run = (a: Animated.CompositeAnimation) =>
       new Promise<void>((resolve) => {
+        if (!alive) return;
         anims.add(a);
         a.start(() => {
           anims.delete(a);
@@ -113,167 +199,367 @@ export function LiveCat({ look, label, labelColor }: { look: CatLook; label: str
         });
       });
 
-    const face = (d: 1 | -1) => {
-      dirRef.current = d;
-      setDir(d);
-    };
+    const setView = (k: string, patch: Partial<ViewState>) =>
+      setViews((v) => {
+        const base: ViewState = v[k] ?? { pose: { kind: 'sit' }, dir: 1, bubble: null };
+        return { ...v, [k]: { ...base, ...patch } };
+      });
+    const pose = (a: CatActor, p: Pose) => setView(a.key, { pose: p });
+    const sit = (a: CatActor) => pose(a, { kind: 'sit' });
+    const face = (a: CatActor, d: 1 | -1) => setView(a.key, { dir: d });
+    const say = (a: CatActor, b: string | null) => setView(a.key, { bubble: b });
+    const dirOf = (a: CatActor) => viewsRef.current[a.key]?.dir ?? 1;
+    const xOf = (a: CatActor) => getRt(a.key).xVal;
 
-    /** Идти до точки (левый край котика). speed — пикселей в секунду. */
-    const moveTo = async (target: number, speed = 30) => {
-      const tx = Math.max(0, Math.min(maxX, target));
-      const dist = Math.abs(tx - xVal.current);
+    const moveTo = async (a: CatActor, target: number, speed = 30) => {
+      const r = getRt(a.key);
+      const tx = Math.max(0, Math.min(maxXOf(a), target));
+      const dist = Math.abs(tx - r.xVal);
       if (dist < 2 || !alive) return;
-      face(tx > xVal.current ? 1 : -1);
-      const stop = every(speed > 45 ? 70 : 110, (i) => setPose({ kind: 'walk', phase: (i % 8) / 8 }));
-      await run(Animated.timing(x, { toValue: tx, duration: (dist / speed) * 1000, easing: Easing.linear, useNativeDriver: true }));
+      face(a, tx > r.xVal ? 1 : -1);
+      const stop = every(speed > 45 ? 70 : 110, (i) => pose(a, { kind: 'walk', phase: (i % 8) / 8 }));
+      await run(Animated.timing(r.x, { toValue: tx, duration: (dist / speed) * 1000, easing: Easing.linear, useNativeDriver: true }));
       stop();
-      xVal.current = tx;
-      if (alive) setPose({ kind: 'walk' });
+      r.xVal = tx;
+      pose(a, { kind: 'walk' });
     };
 
-    const sit = () => setPose({ kind: 'sit' });
+    /** Котик выпрыгивает с полоски и приземляется на другой (или возвращается домой). */
+    const leave = async (a: CatActor, to: ReturnType<typeof catWorld.get> | null) => {
+      const r = getRt(a.key);
+      sit(a);
+      say(a, null);
+      await wait(250);
+      pose(a, { kind: 'walk' });
+      await run(
+        Animated.parallel([
+          Animated.timing(r.y, { toValue: -STRIP_H, duration: 320, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+          Animated.timing(r.op, { toValue: 0, duration: 320, useNativeDriver: true }),
+        ]),
+      );
+      setActorsSync((l) => l.filter((x) => x.key !== a.key));
+      rt.delete(a.key);
+      if (to) to.receive(a);
+      else catWorld.setLocation(a.homeStrip, a.homeStrip);
+    };
 
-    const acts: Record<Act, () => Promise<void>> = {
-      walk: async () => {
-        await moveTo(rand(0, maxX));
-        sit();
+    const rollYarn = async (from: number, to: number, ms = 700) => {
+      const turns = (to - from) / (2 * Math.PI * YARN_R);
+      await run(
+        Animated.parallel([
+          Animated.timing(toyX, { toValue: to, duration: ms, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+          Animated.timing(spin, { toValue: (spinVal.current += turns), duration: ms, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+        ]),
+      );
+    };
+    /** Где окажется лапка котика, если он сидит в позиции x лицом в сторону d. */
+    const pawX = (a: CatActor, x: number, d: 1 | -1) => (d === 1 ? x + 0.81 * W(a) : x + 0.19 * W(a));
+
+    // ---------- Один котик ----------
+    const solo: Record<Solo, (a: CatActor) => Promise<void>> = {
+      walk: async (a) => {
+        await moveTo(a, rand(0, maxXOf(a)));
+        sit(a);
         await wait(rand(800, 2000));
       },
-      sleep: async () => {
-        setPose({ kind: 'lie' });
-        setBubble('z');
+      sleep: async (a) => {
+        pose(a, { kind: 'lie' });
+        say(a, 'z');
         const loop = Animated.loop(Animated.timing(zFloat, { toValue: 1, duration: 1800, easing: Easing.linear, useNativeDriver: true }));
         anims.add(loop);
         loop.start();
-        const stop = every(400, (i) => setPose({ kind: 'lie', breath: (i % 8) / 8 }));
+        const stop = every(400, (i) => pose(a, { kind: 'lie', breath: (i % 8) / 8 }));
         await wait(rand(9000, 18000));
         stop();
         loop.stop();
         anims.delete(loop);
         zFloat.setValue(0);
-        setBubble(null);
-        sit();
+        say(a, null);
+        sit(a);
         await wait(900);
       },
-      meow: async () => {
-        sit();
+      meow: async (a) => {
+        sit(a);
         await wait(600);
         const times = Math.random() < 0.5 ? 1 : 2;
-        for (let k = 0; k < times && alive; k++) {
-          setPose({ kind: 'sit', mouthOpen: true });
-          setBubble(k === 0 ? 'Мяу!' : 'Мяяу~');
+        for (let k = 0; k < times; k++) {
+          pose(a, { kind: 'sit', mouthOpen: true });
+          say(a, k === 0 ? 'Мяу!' : 'Мяяу~');
           await wait(900);
-          sit();
+          sit(a);
           await wait(500);
         }
-        setBubble(null);
+        say(a, null);
         await wait(600);
       },
-      groom: async () => {
-        sit();
+      groom: async (a) => {
+        sit(a);
         await wait(500);
-        const stop = every(160, (i) => setPose({ kind: 'sit', groom: (i % 6) / 6 }));
+        const stop = every(160, (i) => pose(a, { kind: 'sit', groom: (i % 6) / 6 }));
         await wait(rand(3500, 6500));
         stop();
-        sit();
+        sit(a);
         await wait(800);
       },
-      yarn: async () => {
-        // Клубок появляется впереди, котик подходит и катает его лапкой.
-        let d = dirRef.current;
-        if ((d === 1 && xVal.current > maxX - 50) || (d === -1 && xVal.current < 50)) d = (-d) as 1 | -1;
-        let ball = Math.max(YARN_R, Math.min(width - YARN_R, xVal.current + (d === 1 ? CAT_W + 30 : -30)));
+      yarn: async (a) => {
+        let d = dirOf(a);
+        if ((d === 1 && xOf(a) > maxXOf(a) - 50) || (d === -1 && xOf(a) < 50)) d = (-d) as 1 | -1;
+        let ball = Math.max(YARN_R, Math.min(width - YARN_R, xOf(a) + (d === 1 ? W(a) + 30 : -30)));
         toyX.setValue(ball);
         toyOpacity.setValue(1);
         setToy({ kind: 'yarn' });
         const pushes = Math.round(rand(2, 4));
-        for (let k = 0; k < pushes && alive; k++) {
-          const side: 1 | -1 = ball > xVal.current + CAT_W / 2 ? 1 : -1;
-          // Лапка котика: справа — на 81% ширины рисунка, слева (зеркально) — на 19%.
-          await moveTo(side === 1 ? ball - 0.81 * CAT_W - YARN_R + 2 : ball - 0.19 * CAT_W + YARN_R - 2, 34);
-          face(side);
-          sit();
+        for (let k = 0; k < pushes; k++) {
+          const side: 1 | -1 = ball > xOf(a) + W(a) / 2 ? 1 : -1;
+          await moveTo(a, side === 1 ? ball - 0.81 * W(a) - YARN_R + 2 : ball - 0.19 * W(a) + YARN_R - 2, 34);
+          face(a, side);
+          sit(a);
           await wait(350);
-          setPose({ kind: 'sit', swat: true });
+          pose(a, { kind: 'sit', swat: true });
           let next = ball + side * rand(35, 75);
           if (next > width - YARN_R || next < YARN_R) next = ball - side * rand(30, 50);
           next = Math.max(YARN_R, Math.min(width - YARN_R, next));
-          const turns = (next - ball) / (2 * Math.PI * YARN_R);
-          await run(
-            Animated.parallel([
-              Animated.timing(toyX, { toValue: next, duration: 700, easing: Easing.out(Easing.quad), useNativeDriver: true }),
-              Animated.timing(spin, { toValue: (spinVal.current += turns), duration: 700, easing: Easing.out(Easing.quad), useNativeDriver: true }),
-            ]),
-          );
+          await rollYarn(ball, next);
           ball = next;
-          sit();
+          sit(a);
           await wait(rand(300, 700));
         }
         await run(Animated.timing(toyOpacity, { toValue: 0, duration: 500, useNativeDriver: true }));
         setToy(null);
         await wait(500);
       },
-      mouse: async () => {
-        // Мышка выбегает и удирает к краю, котик гонится за ней.
-        const d: 1 | -1 = xVal.current < maxX / 2 ? 1 : -1;
-        const start = d === 1 ? xVal.current + CAT_W + 6 : xVal.current - MOUSE_W - 6;
+      mouse: async (a) => {
+        const d: 1 | -1 = xOf(a) < maxXOf(a) / 2 ? 1 : -1;
+        const start = d === 1 ? xOf(a) + W(a) + 6 : xOf(a) - MOUSE_W - 6;
         const end = d === 1 ? width + 4 : -MOUSE_W - 4;
         toyX.setValue(start);
         toyOpacity.setValue(1);
         setToy({ kind: 'mouse', color: Math.floor(Math.random() * 3), dir: d });
-        face(d);
-        sit();
-        setBubble('!');
+        face(a, d);
+        sit(a);
+        say(a, '!');
         await wait(500);
-        setBubble(null);
+        say(a, null);
         const stopFeet = every(90, (i) => setMouseFrame(i % 2));
         const mouseRun = run(Animated.timing(toyX, { toValue: end, duration: (Math.abs(end - start) / 90) * 1000, easing: Easing.linear, useNativeDriver: true }));
         await wait(150);
-        await moveTo(d === 1 ? maxX : 0, 62);
+        await moveTo(a, d === 1 ? maxXOf(a) : 0, 62);
         await mouseRun;
         stopFeet();
         setToy(null);
-        sit();
-        setBubble('?');
+        sit(a);
+        say(a, '?');
         await wait(1200);
-        setBubble(null);
+        say(a, null);
+      },
+    };
+
+    // ---------- Вдвоём ----------
+    const duo: Record<Duo, (a: CatActor, b: CatActor) => Promise<void>> = {
+      greet: async (a, b) => {
+        const c = rand(W(a), width - W(b));
+        await Promise.all([moveTo(a, c - W(a) * 0.95), moveTo(b, c - W(b) * 0.05)]);
+        face(a, 1);
+        face(b, -1);
+        sit(a);
+        sit(b);
+        await wait(400);
+        pose(a, { kind: 'sit', mouthOpen: true });
+        say(a, 'Мяу!');
+        await wait(900);
+        sit(a);
+        say(a, null);
+        pose(b, { kind: 'sit', mouthOpen: true });
+        say(b, 'Мур~');
+        await wait(900);
+        sit(b);
+        say(b, null);
+        const s1 = every(160, (i) => pose(a, { kind: 'sit', groom: (i % 6) / 6 }));
+        await wait(2500);
+        s1();
+        sit(a);
+        await wait(700);
+      },
+      sleepTogether: async (a, b) => {
+        const c = rand(W(a) * 0.8, width - W(b) * 0.3);
+        await Promise.all([moveTo(a, c - W(a) * 0.8), moveTo(b, c - W(b) * 0.15)]);
+        face(a, 1);
+        face(b, 1);
+        pose(a, { kind: 'lie' });
+        await wait(500);
+        pose(b, { kind: 'lie' });
+        say(b, 'z');
+        const loop = Animated.loop(Animated.timing(zFloat, { toValue: 1, duration: 1800, easing: Easing.linear, useNativeDriver: true }));
+        anims.add(loop);
+        loop.start();
+        const stop = every(400, (i) => {
+          pose(a, { kind: 'lie', breath: (i % 8) / 8 });
+          pose(b, { kind: 'lie', breath: ((i + 3) % 8) / 8 });
+        });
+        await wait(rand(10000, 16000));
+        stop();
+        loop.stop();
+        anims.delete(loop);
+        zFloat.setValue(0);
+        say(b, null);
+        sit(a);
+        sit(b);
+        await wait(900);
+      },
+      chase: async (a, b) => {
+        let [chaser, runner] = Math.random() < 0.5 ? [a, b] : [b, a];
+        const laps = Math.round(rand(2, 3));
+        say(chaser, '!');
+        await wait(400);
+        say(chaser, null);
+        for (let k = 0; k < laps; k++) {
+          const toRight = xOf(runner) < maxXOf(runner) / 2;
+          const edge = toRight ? maxXOf(runner) : 0;
+          const chaserTarget = toRight ? edge - W(chaser) * 0.9 : edge + W(runner) * 0.9;
+          await Promise.all([
+            moveTo(runner, edge, 75),
+            (async () => {
+              await wait(250);
+              await moveTo(chaser, chaserTarget, 65);
+            })(),
+          ]);
+          sit(runner);
+          sit(chaser);
+          await wait(500);
+          [chaser, runner] = [runner, chaser];
+          say(chaser, k === laps - 1 ? 'Мур!' : '!');
+          await wait(350);
+          say(chaser, null);
+        }
+        await wait(800);
+      },
+      yarnTogether: async (a, b) => {
+        // a слева, b справа, клубок между ними.
+        const gap = Math.min(110, width - W(a) - W(b) - 10);
+        const left = rand(0, Math.max(0, width - W(a) - W(b) - gap));
+        await Promise.all([moveTo(a, left), moveTo(b, left + W(a) + gap)]);
+        face(a, 1);
+        face(b, -1);
+        sit(a);
+        sit(b);
+        const pa = pawX(a, xOf(a), 1) + YARN_R;
+        const pb = pawX(b, xOf(b), -1) - YARN_R;
+        let at: 'a' | 'b' = Math.random() < 0.5 ? 'a' : 'b';
+        toyX.setValue(at === 'a' ? pa : pb);
+        toyOpacity.setValue(1);
+        setToy({ kind: 'yarn' });
+        await wait(500);
+        const passes = Math.round(rand(3, 6));
+        for (let k = 0; k < passes; k++) {
+          const hitter = at === 'a' ? a : b;
+          pose(hitter, { kind: 'sit', swat: true });
+          await rollYarn(at === 'a' ? pa : pb, at === 'a' ? pb : pa, 650);
+          sit(hitter);
+          at = at === 'a' ? 'b' : 'a';
+          await wait(rand(250, 600));
+        }
+        await run(Animated.timing(toyOpacity, { toValue: 0, duration: 500, useNativeDriver: true }));
+        setToy(null);
+        say(a, 'Мур~');
+        await wait(800);
+        say(a, null);
       },
     };
 
     (async () => {
-      let prev: Act | null = null;
-      // Первое действие — тихое, чтобы котики на разных задачах не делали всё одновременно.
+      let prevSolo: Solo | null = null;
+      let prevDuo: Duo | null = null;
+      // Первое действие — с задержкой, чтобы котики на разных задачах не делали всё одновременно.
       await wait(rand(300, 2500));
       while (alive) {
-        const act = pickAct(prev);
-        prev = act;
-        await acts[act]();
-        if (alive) await wait(rand(400, 1600));
+        const list = actorsRef.current;
+        if (list.length === 0) {
+          await wait(1500);
+          ensureOwn();
+          continue;
+        }
+        if (list.length >= 2) {
+          const [a, b] = list;
+          const act: Duo = pick(DUO, prevDuo);
+          prevDuo = act;
+          // Новенький котик сначала приземлился — даём ему секунду.
+          await wait(900);
+          await duo[act](a, b);
+          // Гости возвращаются домой.
+          for (const g of actorsRef.current.filter((x) => x.homeStrip !== id)) await leave(g, catWorld.get(g.homeStrip) ?? null);
+          await wait(rand(500, 1200));
+          continue;
+        }
+        const a = list[0];
+        if (a.homeStrip !== id) {
+          // Гость остался один — немного погуляет и пойдёт домой.
+          await solo[Math.random() < 0.5 ? 'walk' : 'meow'](a);
+          await leave(a, catWorld.get(a.homeStrip) ?? null);
+          continue;
+        }
+        if (Math.random() < VISIT_CHANCE) {
+          const target = catWorld.neighbor(id);
+          if (target) {
+            await leave(a, target);
+            continue;
+          }
+        }
+        const act: Solo = pick(SOLO, prevSolo);
+        prevSolo = act;
+        await solo[act](a);
+        await wait(rand(400, 1600));
       }
     })();
 
     return () => {
       alive = false;
+      runningRef.current = false;
+      catWorld.unregister(id);
       timers.forEach(clearTimeout);
       intervals.forEach(clearInterval);
-      anims.forEach((a) => a.stop());
-      x.stopAnimation((v) => (xVal.current = v));
+      anims.forEach((an) => an.stop());
+      for (const a of actorsRef.current) {
+        const r = getRt(a.key);
+        r.x.stopAnimation((v) => (r.xVal = v));
+        r.y.setValue(0);
+        r.op.setValue(1);
+      }
+      // Гостей отправляем по домам без анимации.
+      const guests = actorsRef.current.filter((a) => a.homeStrip !== id);
+      if (guests.length) {
+        setActorsSync((l) => l.filter((a) => a.homeStrip === id));
+        for (const g of guests) {
+          const home = catWorld.get(g.homeStrip);
+          if (home) home.receive(g);
+          else catWorld.setLocation(g.homeStrip, g.homeStrip);
+        }
+      }
       setToy(null);
-      setBubble(null);
+      setViews((v) => {
+        const out: Record<string, ViewState> = {};
+        for (const [k, s] of Object.entries(v)) out[k] = { ...s, bubble: null };
+        return out;
+      });
     };
-  }, [running, width, x, toyX, toyOpacity, spin, zFloat]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [running, width]);
 
-  // Где рисовать «облачко» над головой.
-  const headX = pose.kind === 'lie' ? 0.72 : pose.kind === 'sit' ? 0.62 : 0.8;
-  const bubbleLeft = dir === 1 ? headX * CAT_W - 6 : (1 - headX) * CAT_W - 14;
+  const ownHere = actors.some((a) => a.key === ownKey);
+  const shownLabel = ownHere ? label : `${cat.name} в гостях`;
 
   return (
     <View
+      ref={stripRef}
       pointerEvents="none"
-      onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
+      onLayout={(e) => {
+        const w = e.nativeEvent.layout.width;
+        widthRef.current = w;
+        setWidth(w);
+        stripRef.current?.measureInWindow((_x, y) => (yRef.current = y));
+      }}
       style={{ position: 'absolute', top: 0, left: 14, right: 14, height: STRIP_H }}
     >
-      <Text style={{ position: 'absolute', left: 4, top: STRIP_H - 16, color: labelColor, fontSize: 10, fontWeight: '700' }}>{label}</Text>
+      <Text style={{ position: 'absolute', left: 4, top: STRIP_H - 16, color: labelColor, fontSize: 10, fontWeight: '700' }}>{shownLabel}</Text>
 
       {toy?.kind === 'yarn' ? (
         <Animated.View
@@ -296,44 +582,57 @@ export function LiveCat({ look, label, labelColor }: { look: CatLook; label: str
         </Animated.View>
       ) : null}
 
-      <Animated.View style={{ position: 'absolute', left: 0, top: CAT_TOP, transform: [{ translateX: x }] }}>
-        <View style={{ transform: [{ scaleX: dir }] }}>
-          <CatArt look={look} width={CAT_W} pose={pose} />
-        </View>
-        {bubble === 'z' ? (
-          <Animated.Text
-            style={{
-              position: 'absolute',
-              left: dir === 1 ? CAT_W * 0.66 : CAT_W * 0.2,
-              top: CAT_H * 0.45,
-              color: '#C084FC',
-              fontWeight: '900',
-              fontSize: 11,
-              opacity: zFloat.interpolate({ inputRange: [0, 0.2, 0.8, 1], outputRange: [0, 1, 1, 0] }),
-              transform: [
-                { translateY: zFloat.interpolate({ inputRange: [0, 1], outputRange: [0, -16] }) },
-                { translateX: zFloat.interpolate({ inputRange: [0, 1], outputRange: [0, dir * 6] }) },
-              ],
-            }}
+      {actors.map((a0) => {
+        const a = a0.key === ownKey ? { ...a0, ...cat } : a0;
+        const r = getRt(a.key);
+        const v = views[a.key] ?? { pose: { kind: 'sit' } as Pose, dir: 1 as const, bubble: null };
+        const w = CAT_W * a.size;
+        const h = w * 0.7;
+        const headX = v.pose.kind === 'lie' ? 0.72 : v.pose.kind === 'sit' ? 0.62 : 0.8;
+        return (
+          <Animated.View
+            key={a.key}
+            style={{ position: 'absolute', left: 0, top: STRIP_H - FLOOR_K * h, opacity: r.op, transform: [{ translateX: r.x }, { translateY: r.y }] }}
           >
-            z z
-          </Animated.Text>
-        ) : bubble ? (
-          <View
-            style={{
-              position: 'absolute',
-              left: bubbleLeft,
-              top: pose.kind === 'sit' ? 0 : 2,
-              backgroundColor: '#F4F3FF',
-              borderRadius: 8,
-              paddingHorizontal: 5,
-              paddingVertical: 1,
-            }}
-          >
-            <Text style={{ color: '#16141F', fontSize: 9, fontWeight: '800' }}>{bubble}</Text>
-          </View>
-        ) : null}
-      </Animated.View>
+            <View style={{ transform: [{ scaleX: v.dir }] }}>
+              <CatArt look={a.look} width={w} pose={v.pose} outfit={a.outfit} house={actors.length === 1 ? a.house : null} />
+            </View>
+            {v.bubble === 'z' ? (
+              <Animated.Text
+                style={{
+                  position: 'absolute',
+                  left: v.dir === 1 ? w * 0.66 : w * 0.2,
+                  top: h * 0.45,
+                  color: '#C084FC',
+                  fontWeight: '900',
+                  fontSize: 11,
+                  opacity: zFloat.interpolate({ inputRange: [0, 0.2, 0.8, 1], outputRange: [0, 1, 1, 0] }),
+                  transform: [
+                    { translateY: zFloat.interpolate({ inputRange: [0, 1], outputRange: [0, -16] }) },
+                    { translateX: zFloat.interpolate({ inputRange: [0, 1], outputRange: [0, v.dir * 6] }) },
+                  ],
+                }}
+              >
+                z z
+              </Animated.Text>
+            ) : v.bubble ? (
+              <View
+                style={{
+                  position: 'absolute',
+                  left: v.dir === 1 ? headX * w - 6 : (1 - headX) * w - 14,
+                  top: v.pose.kind === 'sit' ? h * 0.02 : h * 0.05,
+                  backgroundColor: '#F4F3FF',
+                  borderRadius: 8,
+                  paddingHorizontal: 5,
+                  paddingVertical: 1,
+                }}
+              >
+                <Text style={{ color: '#16141F', fontSize: 9, fontWeight: '800' }}>{v.bubble}</Text>
+              </View>
+            ) : null}
+          </Animated.View>
+        );
+      })}
     </View>
   );
 }

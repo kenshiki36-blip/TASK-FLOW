@@ -142,10 +142,10 @@ test('достижения', () => {
 });
 
 // ---------- Котики ----------
-import { BREEDS, RARITY, catForTask, catMood, catStates, rollCat, spendableXp } from '../src/lib/cats.ts';
+import { BOX_ODDS, BREEDS, ITEMS, RARITY, catForTask, catMood, catStates, rollBox, rollCat, sizeOf, spendableXp } from '../src/lib/cats.ts';
 import type { PetCat } from '../src/lib/cats.ts';
 
-const pet = (id: number, createdAt = '', cost = 0): PetCat => ({ id, breed: 'domestic', variant: 0, name: 'Кот' + id, cost, createdAt });
+const pet = (id: number, createdAt = '', cost = 0): PetCat => ({ id, breed: 'domestic', variant: 0, name: 'Кот' + id, cost, createdAt, outfit: null, house: null });
 const comp = (taskId: number, priority: 'low' | 'medium' | 'high', at: Date) => ({
   taskId, dateKey: '2026-11-30', title: 't', priority, categoryId: null, xp: 10, completedAt: at.toISOString(),
 });
@@ -188,7 +188,7 @@ test('котики: коробка — кошелёк, шансы и случа�
   assert.ok(BREEDS.some((b) => b.id === 'sphynx') && BREEDS.some((b) => b.id === 'scottish'));
 });
 
-import { catShapes, mousePixels } from '../src/lib/catArt.ts';
+import { OUTFIT_LOOKS, catShapes, houseShapes, mousePixels, sceneShapes } from '../src/lib/catArt.ts';
 test('рисунок котика: все позы всех пород без ошибок в координатах', () => {
   const poses = [
     { kind: 'walk' as const }, ...Array.from({ length: 8 }, (_, i) => ({ kind: 'walk' as const, phase: i / 8 })),
@@ -202,4 +202,40 @@ test('рисунок котика: все позы всех пород без о
     assert.ok(!JSON.stringify(shapes).includes('NaN'), `${b.id} ${JSON.stringify(p)}`);
   }
   assert.ok(mousePixels(0).length > 50 && mousePixels(1, 2).length > 50);
+  for (const o of Object.keys(OUTFIT_LOOKS)) for (const p of poses) assert.ok(!JSON.stringify(catShapes(BREEDS[0].looks[0], p, o)).includes('NaN'));
+  for (const i of ITEMS) {
+    if (i.kind === 'outfit') assert.ok(OUTFIT_LOOKS[i.id], i.id);
+    else assert.ok(houseShapes(i.id) && sceneShapes(BREEDS[0].looks[0], { kind: 'lie' }, null, i.id).length > catShapes(BREEDS[0].looks[0], { kind: 'lie' }).length, i.id);
+  }
+});
+
+test('коробка 100 XP: котик, одежда, домик и превращение повторов', () => {
+  assert.equal(BOX_ODDS.cat + BOX_ODDS.outfit + BOX_ODDS.house, 100);
+  assert.equal(spendableXp(300, [pet(1), pet(2, 'x', 20)], 200), 80);
+  const seq = (...v: number[]) => { let i = 0; return () => v[i++ % v.length]; };
+  // Новая порода
+  const r1 = rollBox(new Set(['domestic']), new Set(), seq(0.1, 0.99, 0.5, 0.5, 0.5));
+  assert.equal(r1.kind, 'cat');
+  // Повтор котика → корм или украшение, но не новый котик
+  const all = new Set(BREEDS.map((b) => b.id));
+  for (let i = 0; i < 100; i++) {
+    const r = rollBox(all, new Set());
+    assert.notEqual(r.kind, 'cat');
+  }
+  // Всё собрано → повтор всегда превращается в корм
+  const allItems = new Set(ITEMS.map((i) => i.id));
+  for (let i = 0; i < 100; i++) assert.equal(rollBox(all, allItems).kind, 'treat');
+  // Одежда/домик выпадают
+  const r2 = rollBox(new Set(), new Set(), seq(0.6, 0.1, 0.1));
+  assert.ok(r2.kind === 'item' && ITEMS.find((i) => i.id === r2.item)!.kind === 'outfit');
+  const r3 = rollBox(new Set(), new Set(), seq(0.9, 0.1, 0.1));
+  assert.ok(r3.kind === 'item' && ITEMS.find((i) => i.id === r3.item)!.kind === 'house');
+  // Мейн-кун крупнее
+  assert.ok(sizeOf({ breed: 'mainecoon' }) > 1.2 && sizeOf({ breed: 'domestic' }) === 1);
+});
+
+test('мешок корма кормит всех котиков', () => {
+  const now = new Date(2026, 10, 30, 12, 0, 0);
+  const st = catStates([], [pet(1), pet(2)], now, [{ at: now.toISOString(), food: 40, water: 40 }]);
+  assert.deepEqual(st.map((s) => [s.food, s.water]), [[90, 90], [90, 90]]);
 });

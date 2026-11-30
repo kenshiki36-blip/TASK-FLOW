@@ -19,7 +19,7 @@ import {
   occurrencesOn,
   todayKey,
 } from './lib/logic';
-import { BOX_PRICE, PetCat, rollCat, spendableXp } from './lib/cats';
+import { BOX_PRICE, BoxResult, TREAT_FOOD, TREAT_WATER, rollBox, spendableXp } from './lib/cats';
 import { ensurePermissions, rescheduleAll } from './lib/notifications';
 import type { Settings, Subtask, Task } from './lib/types';
 import { Palette, dark, light } from './theme';
@@ -47,7 +47,9 @@ interface AppContextValue {
   updateSettings: (patch: Partial<Settings>) => Promise<void>;
   /** XP, который можно потратить на коробки с котиками. */
   wallet: number;
-  openBox: () => Promise<PetCat | null>;
+  /** Открыть коробку; petId — id нового котика, если выпал котик. */
+  openBox: () => Promise<{ result: BoxResult; petId: number | null } | null>;
+  setPetGear: (id: number, field: 'outfit' | 'house', value: string | null) => Promise<void>;
   renamePet: (id: number, name: string) => Promise<void>;
 }
 
@@ -59,6 +61,9 @@ const EMPTY: db.Snapshot = {
   settings: db.DEFAULT_SETTINGS,
   achievements: {},
   pets: [],
+  items: [],
+  boxSpent: 0,
+  treats: [],
 };
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -278,13 +283,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const openBox = useCallback(async () => {
     const cur = dataRef.current;
-    if (spendableXp(cur.totalXp, cur.pets) < BOX_PRICE) return null;
-    const r = rollCat();
-    const id = await db.addPet(r.breed, r.variant, r.name, BOX_PRICE);
+    if (spendableXp(cur.totalXp, cur.pets, cur.boxSpent) < BOX_PRICE) return null;
+    const result = rollBox(new Set(cur.pets.map((p) => p.breed)), new Set(cur.items));
+    const petId = await db.recordBox(
+      BOX_PRICE,
+      result.kind === 'treat' ? { kind: 'treat', food: TREAT_FOOD, water: TREAT_WATER } : result.kind === 'item' ? { kind: 'item', item: result.item } : result,
+    );
     haptic('success');
     await reload();
-    return dataRef.current.pets.find((p) => p.id === id) ?? null;
+    return { result, petId };
   }, [reload]);
+
+  const setPetGear = useCallback(
+    async (id: number, field: 'outfit' | 'house', value: string | null) => {
+      await db.setPetGear(id, field, value);
+      haptic('light');
+      await reload();
+    },
+    [reload],
+  );
 
   const renamePet = useCallback(
     async (id: number, name: string) => {
@@ -320,11 +337,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       addCategory,
       deleteCategory,
       updateSettings,
-      wallet: spendableXp(data.totalXp, data.pets),
+      wallet: spendableXp(data.totalXp, data.pets, data.boxSpent),
       openBox,
+      setPetGear,
       renamePet,
     };
-  }, [data, ready, error, today, celebrations, dismissCelebration, saveTask, deleteTask, moveTask, toggleTask, toggleSubtask, addCategory, deleteCategory, updateSettings, openBox, renamePet]);
+  }, [data, ready, error, today, celebrations, dismissCelebration, saveTask, deleteTask, moveTask, toggleTask, toggleSubtask, addCategory, deleteCategory, updateSettings, openBox, setPetGear, renamePet]);
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }
