@@ -140,3 +140,38 @@ test('достижения', () => {
   const unlocked = ACHIEVEMENTS.filter((a) => a.check({ totalCompleted: 10, maxStreak: 7, level: 2 })).map((a) => a.id);
   assert.deepEqual(unlocked.sort(), ['first', 'level2', 'streak7', 'ten']);
 });
+
+// ---------- Котики ----------
+import { catForTask, catMood, catStates, unlockedCats } from '../src/lib/cats.ts';
+
+test('котики: открываются по уровням и распределяются по задачам', () => {
+  assert.equal(unlockedCats(1).length, 2);
+  assert.equal(unlockedCats(10).length, 6);
+  assert.equal(catForTask(1, 1).id, 'barsik');
+  assert.equal(catForTask(2, 1).id, 'murka');
+});
+
+test('котики: корм и вода за задачу, голод со временем', () => {
+  const now = new Date(2026, 10, 30, 12, 0, 0);
+  const comp = (taskId: number, priority: 'low' | 'medium' | 'high', at: Date) => ({
+    taskId, dateKey: '2026-11-30', title: 't', priority, categoryId: null, xp: 10, completedAt: at.toISOString(),
+  });
+  // Никого не кормили — стартовые 50/50
+  const empty = catStates([], 1, now);
+  assert.deepEqual(empty.map((s) => [s.food, s.water]), [[50, 50], [50, 50]]);
+  // Мурка (задача 2) получила высокий приоритет только что
+  const fed = catStates([comp(2, 'high', now)], 1, now);
+  const murka = fed.find((s) => s.cat.id === 'murka')!;
+  assert.equal(murka.food, 100);
+  assert.equal(murka.water, 75);
+  assert.equal(murka.meals, 1);
+  // Через сутки: корм -30, вода -40
+  const later = catStates([comp(2, 'high', now)], 1, new Date(now.getTime() + 86400000));
+  const m2 = later.find((s) => s.cat.id === 'murka')!;
+  assert.equal(m2.food, 70);
+  assert.equal(m2.water, 35);
+  assert.equal(catMood(m2).level, 'hungry');
+  // Через 5 дней — ноль, не уходит в минус
+  const starving = catStates([comp(2, 'low', now)], 1, new Date(now.getTime() + 5 * 86400000));
+  assert.equal(starving.find((s) => s.cat.id === 'murka')!.food, 0);
+});

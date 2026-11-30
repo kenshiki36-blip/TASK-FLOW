@@ -1,8 +1,10 @@
 import { router } from 'expo-router';
 import React, { useMemo } from 'react';
 import { Pressable, Text, View } from 'react-native';
+import { CatSvg, FOOD_COLOR, Need, WATER_COLOR } from '../../components/Cat';
 import { TaskCard } from '../../components/TaskCard';
 import { Card, EmptyState, Gap, Icon, ProgressBar, ProgressRing, Row, Screen, T } from '../../components/ui';
+import { catMood, catStates } from '../../lib/cats';
 import { DAILY_BONUS_XP, addDays, formatLong, occurrencesOn } from '../../lib/logic';
 import { useApp } from '../../store';
 import { space } from '../../theme';
@@ -25,6 +27,9 @@ export default function Home() {
     }
     return list;
   }, [data.tasks, doneIndex, today]);
+
+  const cats = useMemo(() => catStates(data.completions, level.level), [data.completions, level.level, today]);
+  const hungry = cats.filter((s) => catMood(s).level === 'hungry' || catMood(s).level === 'starving').length;
 
   const done = occ.filter((o) => o.done).length;
   const left = occ.length - done;
@@ -93,6 +98,34 @@ export default function Home() {
         <ProgressBar progress={level.progress} />
         <T v="small">До следующего уровня: {level.need - level.current} XP</T>
       </Card>
+
+      <Gap h={space.md} />
+
+      <Pressable onPress={() => router.push('/cats')} style={({ pressed }) => ({ opacity: pressed ? 0.85 : 1 })}>
+        <Card style={{ gap: space.sm }}>
+          <Row style={{ justifyContent: 'space-between' }}>
+            <T v="h3">Мои котики</T>
+            <Row gap={4}>
+              <Text style={{ color: hungry ? c.warning : c.success, fontSize: 12, fontWeight: '700' }}>
+                {hungry ? `Голодных: ${hungry}` : 'Все сыты'}
+              </Text>
+              <Icon name="chevron-forward" size={16} color={c.textDim} />
+            </Row>
+          </Row>
+          <View style={{ flexDirection: 'row', gap: space.md }}>
+            {cats.slice(0, 3).map((s) => (
+              <View key={s.cat.id} style={{ flex: 1, alignItems: 'center', gap: 4 }}>
+                <CatSvg cat={s.cat} width={56} sleeping={catMood(s).level === 'starving'} />
+                <T v="small" style={{ fontWeight: '700' }}>{s.cat.name}</T>
+                <View style={{ width: '100%', gap: 3 }}>
+                  <Need icon="fish" value={s.food} color={FOOD_COLOR} compact />
+                  <Need icon="water" value={s.water} color={WATER_COLOR} compact />
+                </View>
+              </View>
+            ))}
+          </View>
+        </Card>
+      </Pressable>
 
       {overdue.length > 0 ? (
         <>

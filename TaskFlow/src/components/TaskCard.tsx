@@ -1,21 +1,25 @@
 import { router } from 'expo-router';
 import React, { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
+import { catForTask } from '../lib/cats';
 import { REPEAT_LABELS, XP_BY_PRIORITY, isSubtaskDone, subtaskProgress } from '../lib/logic';
 import type { Occurrence } from '../lib/types';
 import { useApp } from '../store';
 import { PRIORITY_COLORS, radius, space } from '../theme';
+import { CatSvg } from './Cat';
 import { Checkbox, Icon, ProgressBar, T } from './ui';
 
 export function TaskCard({ occ, onLongPress }: { occ: Occurrence; onLongPress?: () => void }) {
-  const { colors: c, data, toggleTask, toggleSubtask } = useApp();
+  const { colors: c, data, level, toggleTask, toggleSubtask } = useApp();
   const [expanded, setExpanded] = useState(false);
   const { task, dateKey, done, overdue } = occ;
-  const cat = data.categories.find((x) => x.id === task.categoryId);
+  const category = data.categories.find((x) => x.id === task.categoryId);
   const progress = subtaskProgress(task, dateKey);
   const doneSubs = task.subtasks.filter((s) => isSubtaskDone(task, s.doneDate, dateKey)).length;
+  const cat = catForTask(task.id, level.level);
 
   return (
+    <View style={{ paddingTop: 34 }}>
     <Pressable
       onPress={() => router.push({ pathname: '/task/[id]', params: { id: String(task.id), date: dateKey } })}
       onLongPress={onLongPress}
@@ -45,7 +49,7 @@ export function TaskCard({ occ, onLongPress }: { occ: Occurrence; onLongPress?: 
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
             {task.time ? <Meta icon="time-outline" text={task.time} color={overdue ? c.danger : c.textDim} /> : null}
             {overdue ? <Meta icon="alert-circle-outline" text="Просрочено" color={c.danger} /> : null}
-            {cat ? <Meta icon={cat.icon} text={cat.name} color={cat.color} /> : null}
+            {category ? <Meta icon={category.icon} text={category.name} color={category.color} /> : null}
             {task.repeat !== 'none' ? <Meta icon="repeat" text={REPEAT_LABELS[task.repeat]} color={c.textDim} /> : null}
           </View>
         </View>
@@ -82,6 +86,14 @@ export function TaskCard({ occ, onLongPress }: { occ: Occurrence; onLongPress?: 
         </View>
       ) : null}
     </Pressable>
+      {/* Котик лежит на верхнем краю карточки */}
+      <View pointerEvents="none" style={{ position: 'absolute', top: 0, right: 22, flexDirection: 'row', alignItems: 'flex-end', gap: 4 }}>
+        {done ? (
+          <Text style={{ color: c.textDim, fontSize: 10, fontWeight: '700', marginBottom: 8 }}>{cat.name}: ням! 🐟💧</Text>
+        ) : null}
+        <CatSvg cat={cat} width={64} sleeping={!done} />
+      </View>
+    </View>
   );
 }
 
