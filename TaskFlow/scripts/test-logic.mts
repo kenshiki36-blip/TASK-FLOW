@@ -242,3 +242,25 @@ test('мешок корма кормит всех котиков', () => {
   const st = catStates([], [pet(1), pet(2)], now, [{ at: now.toISOString(), food: 40, water: 40 }]);
   assert.deepEqual(st.map((s) => [s.food, s.water]), [[90, 90], [90, 90]]);
 });
+
+import { parseQuick } from '../src/lib/quick.ts';
+test('быстрое добавление: дата, время, приоритет, категория', () => {
+  const today = '2026-11-30'; // понедельник
+  const cats = [{ id: 2, name: 'Спорт', color: '', icon: '', isCustom: false }];
+  let r = parseQuick('купить хлеб завтра в 18:00', today);
+  assert.deepEqual([r.title, r.dateKey, r.time, r.priority], ['Купить хлеб', '2026-12-01', '18:00', 'medium']);
+  r = parseQuick('тренировка в пятницу вечером #спорт !', today, cats);
+  assert.deepEqual([r.title, r.dateKey, r.time, r.priority, r.categoryId], ['Тренировка', '2026-12-04', '19:00', 'high', 2]);
+  r = parseQuick('отчёт 5 декабря важно', today);
+  assert.deepEqual([r.title, r.dateKey, r.priority], ['Отчёт', '2026-12-05', 'high']);
+  r = parseQuick('позвонить маме через 3 дня', today);
+  assert.deepEqual([r.title, r.dateKey], ['Позвонить маме', '2026-12-03']);
+  r = parseQuick('Зарядка каждый день в 7', today);
+  assert.deepEqual([r.title, r.repeat, r.time], ['Зарядка', 'daily', '07:00']);
+  r = parseQuick('день рождения 10.01', today);
+  assert.deepEqual([r.title, r.dateKey], ['День рождения', '2027-01-10']);
+  r = parseQuick('просто задача', today);
+  assert.deepEqual([r.title, r.dateKey, r.time], ['Просто задача', today, null]);
+  r = parseQuick('встреча в понедельник', today);
+  assert.equal(r.dateKey, today);
+});

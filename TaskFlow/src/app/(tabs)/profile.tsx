@@ -3,8 +3,9 @@ import React, { useEffect, useState } from 'react';
 import { Alert, Pressable, Switch, Text, TextInput, View } from 'react-native';
 import { CategoryCreator } from '../../components/CategoryCreator';
 import { usePicker } from '../../components/Pickers';
-import { Card, Chip, Gap, Icon, ProgressBar, ProgressRing, Row, Screen, Stat, T } from '../../components/ui';
+import { Button, Card, Chip, Gap, Icon, ProgressBar, ProgressRing, Row, Screen, Stat, T } from '../../components/ui';
 import { ACHIEVEMENTS, formatShort, toKey } from '../../lib/logic';
+import { pickBackup, shareBackup } from '../../lib/backup';
 import { channelId, ensurePermissions } from '../../lib/notifications';
 import type { NotificationSettings } from '../../lib/types';
 import { useApp } from '../../store';
@@ -13,7 +14,8 @@ import { radius, space } from '../../theme';
 const BEFORE_OPTIONS = [0, 5, 15, 30, 60];
 
 export default function ProfileScreen() {
-  const { colors: c, data, level, streak, updateSettings, deleteCategory } = useApp();
+  const { colors: c, data, level, streak, updateSettings, deleteCategory, restoreBackup } = useApp();
+  const [backupBusy, setBackupBusy] = useState(false);
   const [name, setName] = useState(data.settings.userName);
   const [creatingCat, setCreatingCat] = useState(false);
   const picker = usePicker();
@@ -118,9 +120,64 @@ export default function ProfileScreen() {
           onChange={(v) => updateSettings({ theme: v ? 'dark' : 'light' })}
         />
         <SwitchRow icon="paw" label="Живые котики на задачах" value={data.settings.liveCats} onChange={(v) => updateSettings({ liveCats: v })} />
+        <SwitchRow icon="volume-high" label="Звуки котиков" value={data.settings.sounds} onChange={(v) => updateSettings({ sounds: v })} />
         <T v="small" style={{ marginTop: 4 }}>
           Выключи, чтобы сосредоточиться: котики будут тихо спать на задачах и не будут бегать и ходить в гости.
         </T>
+      </Card>
+
+      <Gap />
+      <T v="label">Резервная копия</T>
+      <Gap h={space.sm} />
+      <Card style={{ gap: space.sm }}>
+        <T v="small">
+          Все задачи, XP, котики и вещи хранятся только в телефоне. Сохрани копию в файл (например, отправь себе в Telegram или на Google
+          Диск), чтобы ничего не потерять при поломке или смене телефона.
+        </T>
+        <Button
+          title="Сохранить копию"
+          icon="cloud-upload-outline"
+          disabled={backupBusy}
+          onPress={async () => {
+            setBackupBusy(true);
+            try {
+              await shareBackup();
+            } catch (e) {
+              Alert.alert('Не получилось', String(e instanceof Error ? e.message : e));
+            } finally {
+              setBackupBusy(false);
+            }
+          }}
+        />
+        <Button
+          title="Восстановить из копии"
+          icon="cloud-download-outline"
+          kind="ghost"
+          disabled={backupBusy}
+          onPress={async () => {
+            try {
+              const backup = await pickBackup();
+              if (!backup) return;
+              Alert.alert('Восстановить копию?', 'Все текущие задачи, XP и котики заменятся данными из файла. Это нельзя отменить.', [
+                { text: 'Отмена', style: 'cancel' },
+                {
+                  text: 'Восстановить',
+                  style: 'destructive',
+                  onPress: async () => {
+                    try {
+                      await restoreBackup(backup);
+                      Alert.alert('Готово', 'Данные восстановлены из копии.');
+                    } catch (e) {
+                      Alert.alert('Не получилось', String(e instanceof Error ? e.message : e));
+                    }
+                  },
+                },
+              ]);
+            } catch (e) {
+              Alert.alert('Не получилось', String(e instanceof Error ? e.message : e));
+            }
+          }}
+        />
       </Card>
 
       <Gap />

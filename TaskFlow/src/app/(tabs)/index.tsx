@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import React, { useMemo } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { CatArt, FOOD_COLOR, Need, WATER_COLOR } from '../../components/Cat';
+import { QuickAdd } from '../../components/QuickAdd';
 import { TaskCard } from '../../components/TaskCard';
 import { Card, EmptyState, Gap, Icon, ProgressBar, ProgressRing, Row, Screen, T } from '../../components/ui';
 import { BOX_PRICE, catMood, catStates, lookOf, sizeOf } from '../../lib/cats';
@@ -147,6 +148,8 @@ export default function Home() {
       ) : null}
 
       <Gap />
+      <QuickAdd />
+      <Gap h={space.md} />
       <Row style={{ justifyContent: 'space-between' }}>
         <T v="label">Задачи на сегодня · {occ.length}</T>
         <Pressable onPress={() => router.push({ pathname: '/task/[id]', params: { id: 'new', date: today } })} hitSlop={8}>

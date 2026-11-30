@@ -22,6 +22,7 @@ import {
   lookOf,
   sizeOf,
 } from '../lib/cats';
+import { playSound } from '../lib/sound';
 import { useApp } from '../store';
 import { radius, space } from '../theme';
 
@@ -43,7 +44,10 @@ export default function CatsScreen() {
     setBusy(true);
     try {
       const r = await openBox();
-      if (r) setReveal(r);
+      if (r) {
+        setReveal(r);
+        playSound(r.result.kind === 'cat' ? 'meow' : 'chime');
+      }
     } finally {
       setBusy(false);
     }
@@ -162,7 +166,7 @@ export default function CatsScreen() {
         {ITEMS.map((i) => {
           const has = owned.has(i.id);
           return (
-            <Tile key={i.id} has={has} rarity={i.rarity} title={has ? i.name : '???'}>
+            <Tile key={i.id} has={has} rarity={i.rarity} title={has ? i.name : '???'} note={i.season ? `🗓 Сезонная: ${i.season.label}` : undefined}>
               <ItemArt id={i.id} silhouette={!has} />
             </Tile>
           );
@@ -232,7 +236,7 @@ function Grid({ children }: { children: React.ReactNode }) {
   return <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: space.sm }}>{children}</View>;
 }
 
-function Tile({ has, rarity, title, children }: { has: boolean; rarity: keyof typeof RARITY; title: string; children: React.ReactNode }) {
+function Tile({ has, rarity, title, note, children }: { has: boolean; rarity: keyof typeof RARITY; title: string; note?: string; children: React.ReactNode }) {
   const { colors: c } = useApp();
   return (
     <View
@@ -249,6 +253,7 @@ function Tile({ has, rarity, title, children }: { has: boolean; rarity: keyof ty
       {children}
       <Text style={{ color: has ? c.text : c.textFaint, fontWeight: '700', fontSize: 13, textAlign: 'center' }}>{title}</Text>
       <Text style={{ color: RARITY[rarity].color, fontSize: 11, fontWeight: '700' }}>{RARITY[rarity].label}</Text>
+      {note ? <Text style={{ color: c.textDim, fontSize: 10, textAlign: 'center' }}>{note}</Text> : null}
     </View>
   );
 }

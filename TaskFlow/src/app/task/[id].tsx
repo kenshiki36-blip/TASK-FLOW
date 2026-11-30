@@ -134,6 +134,17 @@ export default function TaskEditor() {
           multiline
           style={[input, { minHeight: 70, textAlignVertical: 'top' }]}
         />
+        {existing ? (
+          <>
+            <Gap h={space.sm} />
+            <Button
+              title="Фокус с котиком (помидор)"
+              icon="timer-outline"
+              kind="ghost"
+              onPress={() => router.push({ pathname: '/focus', params: { id: String(existing.id), date: occurrenceDate } })}
+            />
+          </>
+        ) : null}
 
         <Gap />
         <T v="label">Когда</T>

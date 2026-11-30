@@ -72,6 +72,8 @@ export interface ItemDef {
   kind: 'outfit' | 'house';
   name: string;
   rarity: Rarity;
+  /** Сезонная вещь: выпадает только в эти даты (ММ-ДД, включительно). */
+  season?: { from: string; to: string; label: string };
 }
 
 export const ITEMS: ItemDef[] = [
@@ -87,7 +89,23 @@ export const ITEMS: ItemDef[] = [
   { id: 'igloo', kind: 'house', name: 'Иглу', rarity: 'rare' },
   { id: 'rocket', kind: 'house', name: 'Ракета', rarity: 'epic' },
   { id: 'castle', kind: 'house', name: 'Замок', rarity: 'legendary' },
+  // Сезонные — можно получить только в своё время года.
+  { id: 'santa', kind: 'outfit', name: 'Новогодний костюм', rarity: 'epic', season: { from: '12-01', to: '01-15', label: '1 дек – 15 янв' } },
+  { id: 'valentine', kind: 'outfit', name: 'Свитер с сердечками', rarity: 'rare', season: { from: '02-07', to: '02-21', label: '7 – 21 фев' } },
+  { id: 'flowers', kind: 'outfit', name: 'Весенний венок', rarity: 'rare', season: { from: '03-01', to: '03-31', label: 'весь март' } },
+  { id: 'witch', kind: 'outfit', name: 'Костюм ведьмы', rarity: 'epic', season: { from: '10-15', to: '11-05', label: '15 окт – 5 ноя' } },
 ];
+
+/** Идёт ли сезон вещи в день dateKey (YYYY-MM-DD). Обычные вещи — всегда. */
+export function inSeason(item: ItemDef, dateKey: string): boolean {
+  if (!item.season) return true;
+  const md = dateKey.slice(5);
+  const { from, to } = item.season;
+  return from <= to ? md >= from && md <= to : md >= from || md <= to;
+}
+
+/** Шанс (в %), что коробка в сезон даст сезонную вещь, которой ещё нет. */
+export const SEASONAL_CHANCE = 15;
 
 export function itemDef(id: string | null | undefined): ItemDef | undefined {
   return ITEMS.find((i) => i.id === id);
@@ -121,19 +139,22 @@ const pickFrom = <T,>(list: T[], rnd: () => number): T => list[Math.floor(rnd() 
  * Повторный котик превращается в мешок корма или в украшение, которого ещё нет;
  * повторное украшение — в мешок корма.
  */
-export function rollBox(ownedBreeds: Set<string>, ownedItems: Set<string>, rnd: () => number = Math.random): BoxResult {
+export function rollBox(ownedBreeds: Set<string>, ownedItems: Set<string>, rnd: () => number = Math.random, dateKey = ''): BoxResult {
+  const seasonal = ITEMS.filter((i) => i.season && dateKey && inSeason(i, dateKey) && !ownedItems.has(i.id));
+  if (seasonal.length && rnd() * 100 < SEASONAL_CHANCE) return { kind: 'item', item: pickFrom(seasonal, rnd).id };
+  const regular = ITEMS.filter((i) => !i.season);
   const r = rnd() * 100;
   if (r < BOX_ODDS.cat) {
     const c = rollCat(rnd);
     if (!ownedBreeds.has(c.breed)) return { kind: 'cat', ...c };
-    const missing = ITEMS.filter((i) => !ownedItems.has(i.id));
+    const missing = regular.filter((i) => !ownedItems.has(i.id));
     if (missing.length && rnd() < 0.5) return { kind: 'item', item: pickFrom(missing, rnd).id, dupOf: { kind: 'cat', id: c.breed } };
     return { kind: 'treat', dupOf: { kind: 'cat', id: c.breed } };
   }
   const kind = r < BOX_ODDS.cat + BOX_ODDS.outfit ? 'outfit' : 'house';
   const rarity = rollRarity(rnd);
-  const pool = ITEMS.filter((i) => i.kind === kind && i.rarity === rarity);
-  const item = pickFrom(pool.length ? pool : ITEMS.filter((i) => i.kind === kind), rnd);
+  const pool = regular.filter((i) => i.kind === kind && i.rarity === rarity);
+  const item = pickFrom(pool.length ? pool : regular.filter((i) => i.kind === kind), rnd);
   if (ownedItems.has(item.id)) return { kind: 'treat', dupOf: { kind: 'item', id: item.id } };
   return { kind: 'item', item: item.id };
 }
@@ -190,6 +211,27 @@ export function rollCat(rnd: () => number = Math.random): { breed: string; varia
 /** XP, который можно потратить на коробки: весь заработанный минус потраченный. */
 export function spendableXp(totalXp: number, cats: PetCat[], boxSpent = 0): number {
   return totalXp - cats.reduce((sum, c) => sum + c.cost, 0) - boxSpent;
+}
+
+/**
+ * Котик-спутник дня выбирает одну невыполненную задачу на сегодня —
+ * самую важную (если таких несколько, то случайную). За неё — двойной XP.
+ */
+export function pickCompanion(
+  occ: { task: { id: number; priority: Priority }; done: boolean }[],
+  rnd: () => number = Math.random,
+): number | null {
+  const open = occ.filter((o) => !o.done);
+  if (!open.length) return null;
+  const rank: Record<Priority, number> = { high: 3, medium: 2, low: 1 };
+  const best = Math.max(...open.map((o) => rank[o.task.priority]));
+  const top = open.filter((o) => rank[o.task.priority] === best);
+  return top[Math.floor(rnd() * top.length) % top.length].task.id;
+}
+
+/** XP за завершённую фокус-сессию. */
+export function focusXp(minutes: number): number {
+  return minutes >= 45 ? 20 : minutes >= 25 ? 15 : 10;
 }
 
 export const FOOD_BY_PRIORITY: Record<Priority, number> = { low: 15, medium: 30, high: 50 };

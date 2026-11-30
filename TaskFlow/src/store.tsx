@@ -19,7 +19,9 @@ import {
   occurrencesOn,
   todayKey,
 } from './lib/logic';
-import { BOX_PRICE, BoxResult, TREAT_FOOD, TREAT_WATER, rollBox, spendableXp } from './lib/cats';
+import { BOX_PRICE, BoxResult, TREAT_FOOD, TREAT_WATER, focusXp, pickCompanion, rollBox, spendableXp } from './lib/cats';
+import { playSound, setSoundsEnabled } from './lib/sound';
+import { updateWidget } from './widget/update';
 import { ensurePermissions, rescheduleAll } from './lib/notifications';
 import type { Settings, Subtask, Task } from './lib/types';
 import { Palette, dark, light } from './theme';
@@ -50,6 +52,12 @@ interface AppContextValue {
   /** Открыть коробку; petId — id нового котика, если выпал котик. */
   openBox: () => Promise<{ result: BoxResult; petId: number | null } | null>;
   setPetGear: (id: number, field: 'outfit' | 'house', value: string | null) => Promise<void>;
+  /** Завершена фокус-сессия: начислить XP. Возвращает, сколько начислено. */
+  finishFocus: (minutes: number) => Promise<number>;
+  /** Задача — котик-спутник дня (двойной XP)? */
+  isCompanion: (taskId: number, dateKey: string) => boolean;
+  /** Заменить все данные данными из резервной копии. */
+  restoreBackup: (data: unknown) => Promise<void>;
   renamePet: (id: number, name: string) => Promise<void>;
 }
 
@@ -129,6 +137,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     const cur = dataRef.current;
     rescheduleAll(cur.tasks, cur.completions, cur.settings.notifications);
+    updateWidget(cur);
   }, []);
 
   /** Бонус +50 XP, если в этот день выполнены все запланированные задачи. */
@@ -163,6 +172,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     })();
   }, [reload]);
 
+  useEffect(() => setSoundsEnabled(data.settings.sounds), [data.settings.sounds]);
+
+  // Каждый день котик-спутник выбирает одну задачу на сегодня (двойной XP).
+  useEffect(() => {
+    if (!ready || data.settings.companion?.date === today) return;
+    const occ = occurrencesOn(data.tasks, buildCompletionIndex(data.completions), today, today);
+    const id = pickCompanion(occ);
+    if (id == null) return;
+    db.saveSetting('companion', { date: today, taskId: id }).then(() => reload());
+  }, [ready, today, data.tasks, data.completions, data.settings.companion, reload]);
+
   // При смене дня обновляем уведомления (утреннее, о невыполненных и т. д.).
   useEffect(() => {
     if (!ready) return;
@@ -171,13 +191,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [today, ready]);
 
   const complete = useCallback(async (task: Task, dateKey: string) => {
+    const comp = dataRef.current.settings.companion;
+    const double = !!comp && comp.date === dateKey && comp.taskId === task.id;
     await db.addCompletion({
       taskId: task.id,
       dateKey,
       title: task.title,
       priority: task.priority,
       categoryId: task.categoryId,
-      xp: XP_BY_PRIORITY[task.priority],
+      xp: XP_BY_PRIORITY[task.priority] * (double ? 2 : 1),
       completedAt: new Date().toISOString(),
     });
   }, []);
@@ -191,6 +213,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       } else {
         await complete(task, dateKey);
         haptic('success');
+        playSound('meow');
       }
       await syncBonus([dateKey]);
       await reload({ celebrate: !done });
@@ -210,6 +233,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         // Все подзадачи выполнены — большая задача выполняется автоматически.
         await complete(task, dateKey);
         haptic('success');
+        playSound('meow');
         celebrate = true;
       } else if (!allDone && taskDone) {
         await db.removeCompletion(task.id, dateKey);
@@ -284,7 +308,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const openBox = useCallback(async () => {
     const cur = dataRef.current;
     if (spendableXp(cur.totalXp, cur.pets, cur.boxSpent) < BOX_PRICE) return null;
-    const result = rollBox(new Set(cur.pets.map((p) => p.breed)), new Set(cur.items));
+    const result = rollBox(new Set(cur.pets.map((p) => p.breed)), new Set(cur.items), Math.random, todayKey());
     const petId = await db.recordBox(
       BOX_PRICE,
       result.kind === 'treat' ? { kind: 'treat', food: TREAT_FOOD, water: TREAT_WATER } : result.kind === 'item' ? { kind: 'item', item: result.item } : result,
@@ -309,6 +333,34 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const clean = name.trim();
       if (!pet || !clean || clean === pet.name) return;
       await db.renamePet(id, clean);
+      await reload();
+    },
+    [reload],
+  );
+
+  const finishFocus = useCallback(
+    async (minutes: number) => {
+      const xp = focusXp(minutes);
+      await db.addXpEvent(`focus:${new Date().toISOString()}`, xp);
+      playSound('chime');
+      haptic('success');
+      await reload({ celebrate: true });
+      return xp;
+    },
+    [reload],
+  );
+
+  const isCompanion = useCallback(
+    (taskId: number, dateKey: string) => {
+      const comp = data.settings.companion;
+      return !!comp && comp.date === dateKey && comp.taskId === taskId;
+    },
+    [data.settings.companion],
+  );
+
+  const restoreBackup = useCallback(
+    async (backup: unknown) => {
+      await db.importAll(backup);
       await reload();
     },
     [reload],
@@ -340,9 +392,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       wallet: spendableXp(data.totalXp, data.pets, data.boxSpent),
       openBox,
       setPetGear,
+      finishFocus,
+      isCompanion,
+      restoreBackup,
       renamePet,
     };
-  }, [data, ready, error, today, celebrations, dismissCelebration, saveTask, deleteTask, moveTask, toggleTask, toggleSubtask, addCategory, deleteCategory, updateSettings, openBox, setPetGear, renamePet]);
+  }, [data, ready, error, today, celebrations, dismissCelebration, saveTask, deleteTask, moveTask, toggleTask, toggleSubtask, addCategory, deleteCategory, updateSettings, openBox, setPetGear, renamePet, finishFocus, isCompanion, restoreBackup]);
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }

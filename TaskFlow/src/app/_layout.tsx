@@ -31,6 +31,7 @@ function Root() {
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="task/[id]" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
         <Stack.Screen name="cats" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
+        <Stack.Screen name="focus" options={{ presentation: 'modal', animation: 'slide_from_bottom', gestureEnabled: false }} />
       </Stack>
       <CelebrationOverlay />
     </>

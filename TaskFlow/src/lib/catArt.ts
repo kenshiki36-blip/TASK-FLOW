@@ -296,13 +296,13 @@ function isDark(hex: string): boolean {
 // ---------- Одежда ----------
 
 export interface OutfitLook {
-  /** Цвет ткани. */
-  cloth: string;
-  /** Отделка: снежинки, пуговицы, нашивка, полосы. */
-  decor: 'snow' | 'buttons' | 'patch' | 'fluff' | 'none';
+  /** Цвет ткани (null — без одежды на теле, только головной убор). */
+  cloth: string | null;
+  /** Отделка: снежинки, пуговицы, нашивка, мех, сердечки, звёзды. */
+  decor: 'snow' | 'buttons' | 'patch' | 'fluff' | 'hearts' | 'stars' | 'none';
   decorColor: string;
   /** Головной убор. */
-  head: 'helmet' | 'toque' | 'hood' | 'pharaoh' | null;
+  head: 'helmet' | 'toque' | 'hood' | 'pharaoh' | 'santa' | 'witch' | 'wreath' | null;
   hoodColor?: string;
   /** Комбинезон закрывает и заднюю часть тела. */
   full?: boolean;
@@ -320,6 +320,11 @@ export const OUTFIT_LOOKS: Record<string, OutfitLook> = {
   winter: { cloth: '#1F3A5F', decor: 'none', decorColor: '#1F3A5F', head: 'hood', hoodColor: '#1F3A5F', full: true, boots: '#2563EB' },
   fluffy: { cloth: '#F4F4F6', decor: 'fluff', decorColor: '#FFFFFF', head: 'hood', hoodColor: '#F4F4F6' },
   pharaoh: { cloth: '#F3E3B5', decor: 'none', decorColor: '#D4A017', head: 'pharaoh', collar: 'usekh', collarColor: '#D4A017' },
+  // Сезонные
+  santa: { cloth: '#DC2626', decor: 'fluff', decorColor: '#FFFFFF', head: 'santa' },
+  witch: { cloth: '#4C1D95', decor: 'stars', decorColor: '#FACC15', head: 'witch' },
+  valentine: { cloth: '#F9A8D4', decor: 'hearts', decorColor: '#E11D48', head: null, collar: 'turtle', collarColor: '#F472B6' },
+  flowers: { cloth: null, decor: 'none', decorColor: '#FFFFFF', head: 'wreath' },
 };
 
 type PoseKind = Pose['kind'];
@@ -355,10 +360,12 @@ const GARMENT: Record<PoseKind, { torso: (b: number) => string; full: (b: number
 function wear(s: Shape[], ctx: Ctx, kind: PoseKind, bob: number) {
   const o = ctx.outfit;
   if (!o) return;
+  if (!o.cloth) return;
+  const cloth = o.cloth;
   const g = GARMENT[kind];
-  const fill = (sh: Shape): Shape => ({ t: sh.t, a: { ...sh.a, fill: o.cloth } });
+  const fill = (sh: Shape): Shape => ({ t: sh.t, a: { ...sh.a, fill: cloth } });
   if (o.full) for (const sh of g.full(bob)) s.push(fill(sh));
-  s.push(path(g.torso(bob), o.cloth));
+  s.push(path(g.torso(bob), cloth));
   s.push(fill(g.sleeve));
   if (o.decor === 'snow') for (const [x, y] of g.decor.slice(0, 3)) s.push(...snowflake(x, y + bob, 2.2, o.decorColor));
   if (o.decor === 'buttons') for (const [x, y] of g.decor) s.push(ell(x, y + bob, 0.9, 0.9, o.decorColor));
@@ -369,9 +376,11 @@ function wear(s: Shape[], ctx: Ctx, kind: PoseKind, bob: number) {
     const [x2, y2] = g.decor[3];
     s.push(path(`M${x2 - 2} ${r1(y2 + bob - 1)} h4 v2 h-4 Z`, '#F97316'));
   }
-  if (o.decor === 'fluff') for (const [x, y] of g.decor) s.push(ell(x, y + bob, 2, 1.6, '#E4E4EA'));
+  if (o.decor === 'fluff') for (const [x, y] of g.decor) s.push(ell(x, y + bob, 2, 1.6, o.decorColor === '#FFFFFF' && o.cloth !== '#F4F4F6' ? '#FFFFFF' : '#E4E4EA'));
+  if (o.decor === 'hearts') for (const [x, y] of g.decor) s.push(heart(x, y + bob, 1.4, o.decorColor));
+  if (o.decor === 'stars') for (const [x, y] of g.decor) s.push(...snowflake(x, y + bob, 1.3, o.decorColor));
   const [cx, cy] = g.collar;
-  if (o.collar === 'turtle') s.push(ell(cx, cy + bob, 3.6, 4.6, o.collarColor ?? o.cloth));
+  if (o.collar === 'turtle') s.push(ell(cx, cy + bob, 3.6, 4.6, o.collarColor ?? cloth));
   if (o.collar === 'scarf') {
     s.push(ell(cx, cy + bob + 1, 3.4, 3, o.collarColor ?? '#EF4444'));
     s.push(path(`M${cx} ${r1(cy + bob + 2)} l-1.5 5 l3 0 Z`, o.collarColor ?? '#EF4444'));
@@ -381,6 +390,13 @@ function wear(s: Shape[], ctx: Ctx, kind: PoseKind, bob: number) {
     s.push(ell(cx, cy + bob + 0.6, 4.7, 5.2, '#1E3A8A'));
     s.push(ell(cx, cy + bob + 0.3, 3.5, 4, '#D4A017'));
   }
+}
+
+function heart(x: number, y: number, r: number, color: string): Shape {
+  return path(
+    `M${r1(x)} ${r1(y + r)} C${r1(x - 2 * r)} ${r1(y - 0.2 * r)} ${r1(x - r)} ${r1(y - 1.6 * r)} ${r1(x)} ${r1(y - 0.5 * r)} C${r1(x + r)} ${r1(y - 1.6 * r)} ${r1(x + 2 * r)} ${r1(y - 0.2 * r)} ${r1(x)} ${r1(y + r)} Z`,
+    color,
+  );
 }
 
 function snowflake(x: number, y: number, r: number, color: string): Shape[] {
@@ -411,7 +427,7 @@ function headwear(s: Shape[], ctx: Ctx, hx: number, hy: number) {
     return;
   }
   if (o.head === 'hood') {
-    const c = o.hoodColor ?? o.cloth;
+    const c = o.hoodColor ?? o.cloth ?? '#FFFFFF';
     s.push(path(tri([[hx - 6, hy - 3.5], [hx - 4.5, hy - 12.5], [hx - 0.5, hy - 6]]), c));
     s.push(path(tri([[hx - 1.5, hy - 6.5], [hx + 2, hy - 12.5], [hx + 4, hy - 4.2]]), c));
     s.push(path(tri([[hx - 0.2, hy - 6.5], [hx + 1.8, hy - 10.6], [hx + 3, hy - 5.2]]), '#F9A8D4', { opacity: 0.7 }));
@@ -421,6 +437,27 @@ function headwear(s: Shape[], ctx: Ctx, hx: number, hy: number) {
         c,
       ),
     );
+    return;
+  }
+  if (o.head === 'santa') {
+    s.push(path(`M${r1(hx - 6.5)} ${r1(hy - 4)} C${r1(hx - 6)} ${r1(hy - 12)} ${r1(hx - 10)} ${r1(hy - 15)} ${r1(hx - 13)} ${r1(hy - 11)} C${r1(hx - 6)} ${r1(hy - 17)} ${r1(hx + 3)} ${r1(hy - 14)} ${r1(hx + 5.5)} ${r1(hy - 6)} Z`, '#DC2626'));
+    s.push(stroke(`M${r1(hx - 7)} ${r1(hy - 4.2)} Q${r1(hx - 1)} ${r1(hy - 8)} ${r1(hx + 6)} ${r1(hy - 5.6)}`, '#FFFFFF', 2.6));
+    s.push(ell(hx - 13, hy - 11, 1.9, 1.9, '#FFFFFF'));
+    return;
+  }
+  if (o.head === 'witch') {
+    s.push(ell(hx, hy - 6, 10, 1.8, '#1F1A2E'));
+    s.push(path(`M${r1(hx - 5.5)} ${r1(hy - 6.5)} L${r1(hx - 3)} ${r1(hy - 21)} L${r1(hx + 1)} ${r1(hy - 17)} L${r1(hx + 5)} ${r1(hy - 7)} Z`, '#1F1A2E'));
+    s.push(stroke(`M${r1(hx - 5.2)} ${r1(hy - 8.4)} L${r1(hx + 4.8)} ${r1(hy - 9)}`, '#F97316', 1.6));
+    return;
+  }
+  if (o.head === 'wreath') {
+    const flowers: [number, number, string][] = [[-6, -3.5, '#F9A8D4'], [-4.5, -6.5, '#FDE68A'], [-1.5, -8, '#FFFFFF'], [1.8, -7.6, '#F472B6'], [4.5, -5.6, '#FDE68A'], [6, -2.8, '#C4B5FD']];
+    s.push(stroke(`M${r1(hx - 6.6)} ${r1(hy - 2.5)} Q${r1(hx)} ${r1(hy - 11.5)} ${r1(hx + 6.6)} ${r1(hy - 2.5)}`, '#4ADE80', 1.4));
+    for (const [dx, dy, col] of flowers) {
+      s.push(ell(hx + dx, hy + dy, 1.5, 1.5, col));
+      s.push(ell(hx + dx, hy + dy, 0.55, 0.55, '#F59E0B'));
+    }
     return;
   }
   if (o.head === 'pharaoh') {
@@ -527,6 +564,15 @@ export function sceneShapes(look: CatLook, pose: Pose = { kind: 'walk' }, outfit
   if (!h) return cat;
   const lifted = h.lift ? cat.map((sh) => ({ t: sh.t, a: { ...sh.a, transform: `translate(0,${-h.lift})` } })) : cat;
   return [...h.back, ...lifted, ...h.front];
+}
+
+/** Котик как строка SVG (для виджета на главном экране и предпросмотра). */
+export function sceneSvg(look: CatLook, pose?: Pose, outfit?: string | null, house?: string | null, width = 100): string {
+  const kebab = (k: string) => k.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase());
+  const body = sceneShapes(look, pose, outfit, house)
+    .map((sh) => `<${sh.t} ${Object.entries(sh.a).map(([k, v]) => `${kebab(k)}="${v}"`).join(' ')}/>`)
+    .join('');
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${Math.round(width * 0.7)}" viewBox="0 0 100 70">${body}</svg>`;
 }
 
 // ---------- Пиксельная мышка (свой рисунок) ----------

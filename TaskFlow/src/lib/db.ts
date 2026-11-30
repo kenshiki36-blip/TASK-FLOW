@@ -34,6 +34,8 @@ export const DEFAULT_SETTINGS: Settings = {
     unfinishedTime: '19:00',
   },
   liveCats: true,
+  sounds: true,
+  companion: null,
 };
 
 export function getDb(): Promise<SQLite.SQLiteDatabase> {
@@ -237,6 +239,8 @@ export async function loadAll(): Promise<Snapshot> {
       else if (r.key === 'userName') settings.userName = v;
       else if (r.key === 'theme') settings.theme = v;
       else if (r.key === 'liveCats') settings.liveCats = !!v;
+      else if (r.key === 'sounds') settings.sounds = !!v;
+      else if (r.key === 'companion') settings.companion = v && typeof v.taskId === 'number' ? v : null;
     } catch {
       // повреждённое значение — оставляем значение по умолчанию
     }
@@ -401,6 +405,12 @@ export async function removeCompletion(taskId: number, dateKey: string) {
   });
 }
 
+/** Разовая награда XP (например, за фокус-сессию). Ключ должен быть уникальным. */
+export async function addXpEvent(key: string, amount: number) {
+  const db = await getDb();
+  await db.runAsync('INSERT OR IGNORE INTO xp_events (key, amount, created_at) VALUES (?, ?, ?)', key, amount, new Date().toISOString());
+}
+
 export async function setDailyBonus(dateKey: string, amount: number | null) {
   const db = await getDb();
   const key = `bonus:${dateKey}`;
@@ -427,6 +437,50 @@ export async function deleteCategory(id: number) {
   await db.withTransactionAsync(async () => {
     await db.runAsync('UPDATE tasks SET category_id = NULL WHERE category_id = ?', id);
     await db.runAsync('DELETE FROM categories WHERE id = ? AND is_custom = 1', id);
+  });
+}
+
+// ---------- Резервная копия ----------
+
+const BACKUP_TABLES = ['categories', 'tasks', 'subtasks', 'completions', 'xp_events', 'settings', 'achievements', 'cats', 'items', 'box_log', 'treats'];
+
+export interface Backup {
+  app: 'TaskFlow';
+  schema: number;
+  createdAt: string;
+  tables: Record<string, Record<string, unknown>[]>;
+}
+
+/** Все данные приложения одним объектом (для файла резервной копии). */
+export async function exportAll(): Promise<Backup> {
+  const db = await getDb();
+  const tables: Backup['tables'] = {};
+  for (const t of BACKUP_TABLES) tables[t] = await db.getAllAsync<Record<string, unknown>>(`SELECT * FROM ${t}`);
+  return { app: 'TaskFlow', schema: SCHEMA_VERSION, createdAt: new Date().toISOString(), tables };
+}
+
+/** Заменить все данные данными из резервной копии. Бросает ошибку, если файл не подходит. */
+export async function importAll(data: unknown): Promise<void> {
+  const b = data as Partial<Backup>;
+  if (!b || b.app !== 'TaskFlow' || typeof b.tables !== 'object' || !b.tables) throw new Error('Это не файл резервной копии TaskFlow');
+  if ((b.schema ?? 0) > SCHEMA_VERSION) throw new Error('Копия сделана более новой версией приложения. Сначала обновите приложение.');
+  const db = await getDb();
+  await db.withTransactionAsync(async () => {
+    for (const t of BACKUP_TABLES) {
+      const rows = b.tables![t];
+      if (!Array.isArray(rows)) continue;
+      // Берём только настоящие столбцы таблицы — лишнее из файла игнорируется.
+      const cols = (await db.getAllAsync<{ name: string }>(`PRAGMA table_info(${t})`)).map((c) => c.name);
+      await db.runAsync(`DELETE FROM ${t}`);
+      for (const row of rows) {
+        const keys = Object.keys(row).filter((k) => cols.includes(k));
+        if (!keys.length) continue;
+        await db.runAsync(
+          `INSERT OR REPLACE INTO ${t} (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`,
+          ...keys.map((k) => row[k] as SQLite.SQLiteBindValue),
+        );
+      }
+    }
   });
 }
 
@@ -486,7 +540,7 @@ export async function renamePet(id: number, name: string) {
 
 // ---------- Настройки и достижения ----------
 
-export async function saveSetting(key: 'userName' | 'theme' | 'notifications' | 'liveCats', value: unknown) {
+export async function saveSetting(key: keyof Settings, value: unknown) {
   const db = await getDb();
   await db.runAsync('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', key, JSON.stringify(value));
 }

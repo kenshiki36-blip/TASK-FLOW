@@ -62,6 +62,10 @@ export interface Settings {
   notifications: NotificationSettings;
   /** Котики на задачах двигаются (иначе спокойно спят). */
   liveCats: boolean;
+  /** Звуки котиков. */
+  sounds: boolean;
+  /** Котик-спутник дня: задача с двойным XP. */
+  companion: { date: string; taskId: number } | null;
 }
 
 /** Одно «появление» задачи в конкретный день (у повторяющихся их много). */

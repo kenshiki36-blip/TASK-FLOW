@@ -7,10 +7,12 @@
  */
 import { useIsFocused } from 'expo-router';
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { Animated, AppState, Easing, Text, View } from 'react-native';
+import * as Haptics from 'expo-haptics';
+import { Animated, AppState, Easing, Platform, Pressable, Text, View } from 'react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { Pose, mousePixels } from '../lib/catArt';
 import { CatActor, catWorld } from '../lib/catWorld';
+import { playSound } from '../lib/sound';
 import { CatArt } from './Cat';
 
 export const CAT_W = 64;
@@ -108,6 +110,15 @@ export function LiveCat({ cat, label, labelColor, animated = true }: { cat: OwnC
   const spin = useRef(new Animated.Value(0)).current;
   const spinVal = useRef(0);
   const zFloat = useRef(new Animated.Value(0)).current;
+  // Погладить котика: сердечки и «Мурр~».
+  const [petted, setPetted] = useState<Record<string, number>>({});
+  const pet = (key: string) => {
+    const t = Date.now();
+    setPetted((p) => ({ ...p, [key]: t }));
+    playSound('purr');
+    if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    setTimeout(() => setPetted((p) => (p[key] === t ? Object.fromEntries(Object.entries(p).filter(([k]) => k !== key)) : p)), 1600);
+  };
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (s) => setAppActive(s === 'active'));
@@ -564,7 +575,7 @@ export function LiveCat({ cat, label, labelColor, animated = true }: { cat: OwnC
   return (
     <View
       ref={stripRef}
-      pointerEvents="none"
+      pointerEvents="box-none"
       onLayout={(e) => {
         const w = e.nativeEvent.layout.width;
         widthRef.current = w;
@@ -573,7 +584,7 @@ export function LiveCat({ cat, label, labelColor, animated = true }: { cat: OwnC
       }}
       style={{ position: 'absolute', top: 0, left: 14, right: 14, height: STRIP_H }}
     >
-      <Text style={{ position: 'absolute', left: 4, top: STRIP_H - 16, color: labelColor, fontSize: 10, fontWeight: '700' }}>{shownLabel}</Text>
+      <Text pointerEvents="none" style={{ position: 'absolute', left: 4, top: STRIP_H - 16, color: labelColor, fontSize: 10, fontWeight: '700' }}>{shownLabel}</Text>
 
       {toy?.kind === 'yarn' ? (
         <Animated.View
@@ -608,10 +619,26 @@ export function LiveCat({ cat, label, labelColor, animated = true }: { cat: OwnC
             key={a.key}
             style={{ position: 'absolute', left: 0, top: STRIP_H - FLOOR_K * h, opacity: r.op, transform: [{ translateX: r.x }, { translateY: r.y }] }}
           >
-            <View style={{ transform: [{ scaleX: v.dir }] }}>
+            <Pressable onPress={() => pet(a.key)} hitSlop={4} style={{ transform: [{ scaleX: v.dir }] }}>
               <CatArt look={a.look} width={w} pose={v.pose} outfit={a.outfit} house={actors.length === 1 ? a.house : null} />
-            </View>
-            {v.bubble === 'z' ? (
+            </Pressable>
+            {petted[a.key] ? <Hearts key={petted[a.key]} left={v.dir === 1 ? headX * w - 10 : (1 - headX) * w - 10} top={h * 0.1} /> : null}
+            {petted[a.key] ? (
+              <View
+                pointerEvents="none"
+                style={{
+                  position: 'absolute',
+                  left: v.dir === 1 ? headX * w + 4 : (1 - headX) * w - 30,
+                  top: h * 0.05,
+                  backgroundColor: '#FBCFE8',
+                  borderRadius: 8,
+                  paddingHorizontal: 5,
+                  paddingVertical: 1,
+                }}
+              >
+                <Text style={{ color: '#831843', fontSize: 9, fontWeight: '800' }}>Мурр~</Text>
+              </View>
+            ) : v.bubble === 'z' ? (
               <Animated.Text
                 style={{
                   position: 'absolute',
@@ -631,6 +658,7 @@ export function LiveCat({ cat, label, labelColor, animated = true }: { cat: OwnC
               </Animated.Text>
             ) : v.bubble ? (
               <View
+                pointerEvents="none"
                 style={{
                   position: 'absolute',
                   left: v.dir === 1 ? headX * w - 6 : (1 - headX) * w - 14,
@@ -647,6 +675,33 @@ export function LiveCat({ cat, label, labelColor, animated = true }: { cat: OwnC
           </Animated.View>
         );
       })}
+    </View>
+  );
+}
+
+/** Сердечки, которые всплывают над котиком, когда его гладят. */
+function Hearts({ left, top }: { left: number; top: number }) {
+  const t = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(t, { toValue: 1, duration: 1400, easing: Easing.out(Easing.quad), useNativeDriver: true }).start();
+  }, [t]);
+  return (
+    <View pointerEvents="none" style={{ position: 'absolute', left, top }}>
+      {[0, 1, 2].map((i) => (
+        <Animated.Text
+          key={i}
+          style={{
+            position: 'absolute',
+            left: (i - 1) * 9,
+            fontSize: 10 + (i % 2) * 3,
+            color: '#F472B6',
+            opacity: t.interpolate({ inputRange: [0, 0.15 + i * 0.1, 0.8, 1], outputRange: [0, 1, 1, 0] }),
+            transform: [{ translateY: t.interpolate({ inputRange: [0, 1], outputRange: [0, -22 - i * 6] }) }],
+          }}
+        >
+          ♥
+        </Animated.Text>
+      ))}
     </View>
   );
 }

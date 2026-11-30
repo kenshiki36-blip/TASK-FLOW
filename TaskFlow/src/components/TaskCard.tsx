@@ -10,7 +10,7 @@ import { LiveCat, STRIP_H } from './LiveCat';
 import { Checkbox, Icon, ProgressBar, T } from './ui';
 
 export function TaskCard({ occ, onLongPress }: { occ: Occurrence; onLongPress?: () => void }) {
-  const { colors: c, data, toggleTask, toggleSubtask } = useApp();
+  const { colors: c, data, toggleTask, toggleSubtask, isCompanion } = useApp();
   const [expanded, setExpanded] = useState(false);
   const { task, dateKey, done, overdue } = occ;
   const category = data.categories.find((x) => x.id === task.categoryId);
@@ -19,6 +19,8 @@ export function TaskCard({ occ, onLongPress }: { occ: Occurrence; onLongPress?: 
   // Котик, который «гуляет» по задаче (у выполненной — тот, кого за неё покормили).
   const completedAt = done ? data.completions.find((x) => x.taskId === task.id && x.dateKey === dateKey)?.completedAt : undefined;
   const cat = catForTask(task.id, data.pets, completedAt);
+  const star = isCompanion(task.id, dateKey);
+  const xp = XP_BY_PRIORITY[task.priority] * (star ? 2 : 1);
 
   return (
     <View style={{ paddingTop: cat ? STRIP_H : 0 }}>
@@ -29,7 +31,7 @@ export function TaskCard({ occ, onLongPress }: { occ: Occurrence; onLongPress?: 
         backgroundColor: c.surface,
         borderRadius: radius.lg,
         borderWidth: 1,
-        borderColor: overdue ? c.danger + '66' : done ? c.success + '40' : c.border,
+        borderColor: overdue ? c.danger + '66' : done ? c.success + '40' : star ? '#F59E0B88' : c.border,
         padding: space.md,
         opacity: pressed ? 0.85 : 1,
       })}
@@ -50,6 +52,7 @@ export function TaskCard({ occ, onLongPress }: { occ: Occurrence; onLongPress?: 
           </Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
             {task.time ? <Meta icon="time-outline" text={task.time} color={overdue ? c.danger : c.textDim} /> : null}
+            {star ? <Meta icon="star" text="Котик-спутник дня · ×2 XP" color="#F59E0B" /> : null}
             {overdue ? <Meta icon="alert-circle-outline" text="Просрочено" color={c.danger} /> : null}
             {category ? <Meta icon={category.icon} text={category.name} color={category.color} /> : null}
             {task.repeat !== 'none' ? <Meta icon="repeat" text={REPEAT_LABELS[task.repeat]} color={c.textDim} /> : null}
@@ -57,7 +60,7 @@ export function TaskCard({ occ, onLongPress }: { occ: Occurrence; onLongPress?: 
         </View>
         <View style={{ alignItems: 'flex-end', gap: 6 }}>
           <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: PRIORITY_COLORS[task.priority] }} />
-          <Text style={{ color: done ? c.success : c.accent2, fontSize: 11, fontWeight: '800' }}>+{XP_BY_PRIORITY[task.priority]} XP</Text>
+          <Text style={{ color: done ? c.success : c.accent2, fontSize: 11, fontWeight: '800' }}>+{xp} XP</Text>
         </View>
       </View>
 

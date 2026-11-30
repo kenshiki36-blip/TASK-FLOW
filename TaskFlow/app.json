@@ -2,7 +2,7 @@
   "expo": {
     "name": "TaskFlow",
     "slug": "TaskFlow",
-    "version": "1.0.3",
+    "version": "1.0.4",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -19,7 +19,7 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.taskflow.app",
-      "versionCode": 4
+      "versionCode": 5
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -46,7 +46,28 @@
             "backgroundColor": "#07070B"
           }
         }
-      ]
+      ],
+      "expo-audio",
+      "expo-sharing",
+      [
+        "react-native-android-widget",
+        {
+          "widgets": [
+            {
+              "name": "TaskFlowToday",
+              "label": "TaskFlow: задачи на сегодня",
+              "description": "Задачи на сегодня, прогресс и котик",
+              "minWidth": "250dp",
+              "minHeight": "110dp",
+              "targetCellWidth": 4,
+              "targetCellHeight": 2,
+              "resizeMode": "horizontal|vertical",
+              "updatePeriodMillis": 1800000
+            }
+          ]
+        }
+      ],
+      "expo-asset"
     ],
     "scheme": "taskflow",
     "backgroundColor": "#07070B",
