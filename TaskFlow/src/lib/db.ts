@@ -1,0 +1,365 @@
+/**
+ * Работа с базой SQLite на телефоне. Все данные хранятся локально
+ * и сохраняются сразу после каждого изменения.
+ * Слой специально отделён: позже сюда можно добавить облачную синхронизацию.
+ */
+import * as SQLite from 'expo-sqlite';
+import type { Category, Completion, Priority, Repeat, Settings, Subtask, Task } from './types';
+
+let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
+
+const SCHEMA_VERSION = 1;
+
+export const DEFAULT_CATEGORIES: Omit<Category, 'id'>[] = [
+  { name: 'Учёба', color: '#5B8CFF', icon: 'school', isCustom: false },
+  { name: 'Спорт', color: '#22C55E', icon: 'barbell', isCustom: false },
+  { name: 'Работа', color: '#F59E0B', icon: 'briefcase', isCustom: false },
+  { name: 'Саморазвитие', color: '#A855F7', icon: 'bulb', isCustom: false },
+  { name: 'Личное', color: '#EC4899', icon: 'heart', isCustom: false },
+];
+
+export const DEFAULT_SETTINGS: Settings = {
+  userName: '',
+  theme: 'dark',
+  notifications: {
+    enabled: true,
+    taskReminders: true,
+    beforeMinutes: 15,
+    morningEnabled: true,
+    morningTime: '08:00',
+    eveningEnabled: true,
+    eveningTime: '21:00',
+    unfinishedEnabled: true,
+    unfinishedTime: '19:00',
+  },
+};
+
+export function getDb(): Promise<SQLite.SQLiteDatabase> {
+  if (!dbPromise) {
+    dbPromise = (async () => {
+      const db = await SQLite.openDatabaseAsync('taskflow.db');
+      await migrate(db);
+      return db;
+    })();
+  }
+  return dbPromise;
+}
+
+async function migrate(db: SQLite.SQLiteDatabase) {
+  await db.execAsync('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+  const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
+  const version = row?.user_version ?? 0;
+  if (version >= SCHEMA_VERSION) return;
+
+  await db.execAsync(`
+    CREATE TABLE IF NOT EXISTS categories (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      color TEXT NOT NULL,
+      icon TEXT NOT NULL,
+      is_custom INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS tasks (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      date_key TEXT NOT NULL,
+      time TEXT,
+      priority TEXT NOT NULL DEFAULT 'medium',
+      category_id INTEGER,
+      repeat TEXT NOT NULL DEFAULT 'none',
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS subtasks (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      done_date TEXT,
+      position INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS completions (
+      task_id INTEGER NOT NULL,
+      date_key TEXT NOT NULL,
+      title TEXT NOT NULL,
+      priority TEXT NOT NULL,
+      category_id INTEGER,
+      xp INTEGER NOT NULL,
+      completed_at TEXT NOT NULL,
+      PRIMARY KEY (task_id, date_key)
+    );
+    CREATE TABLE IF NOT EXISTS xp_events (
+      key TEXT PRIMARY KEY,
+      amount INTEGER NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS achievements (
+      id TEXT PRIMARY KEY,
+      unlocked_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_tasks_date ON tasks(date_key);
+    CREATE INDEX IF NOT EXISTS idx_completions_date ON completions(date_key);
+  `);
+
+  const count = await db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM categories');
+  if (!count || count.n === 0) {
+    for (const c of DEFAULT_CATEGORIES) {
+      await db.runAsync('INSERT INTO categories (name, color, icon, is_custom) VALUES (?, ?, ?, 0)', c.name, c.color, c.icon);
+    }
+  }
+  await db.execAsync(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+}
+
+// ---------- Чтение ----------
+
+interface TaskRow {
+  id: number;
+  title: string;
+  description: string;
+  date_key: string;
+  time: string | null;
+  priority: Priority;
+  category_id: number | null;
+  repeat: Repeat;
+  created_at: string;
+}
+
+export interface Snapshot {
+  tasks: Task[];
+  categories: Category[];
+  completions: Completion[];
+  totalXp: number;
+  settings: Settings;
+  achievements: Record<string, string>;
+}
+
+export async function loadAll(): Promise<Snapshot> {
+  const db = await getDb();
+  const [taskRows, subRows, catRows, compRows, xpRow, settingRows, achRows] = await Promise.all([
+    db.getAllAsync<TaskRow>('SELECT * FROM tasks ORDER BY id'),
+    db.getAllAsync<{ id: number; task_id: number; title: string; done_date: string | null; position: number }>(
+      'SELECT * FROM subtasks ORDER BY position, id',
+    ),
+    db.getAllAsync<{ id: number; name: string; color: string; icon: string; is_custom: number }>('SELECT * FROM categories ORDER BY id'),
+    db.getAllAsync<{
+      task_id: number;
+      date_key: string;
+      title: string;
+      priority: Priority;
+      category_id: number | null;
+      xp: number;
+      completed_at: string;
+    }>('SELECT * FROM completions ORDER BY completed_at DESC'),
+    db.getFirstAsync<{ total: number | null }>('SELECT SUM(amount) AS total FROM xp_events'),
+    db.getAllAsync<{ key: string; value: string }>('SELECT * FROM settings'),
+    db.getAllAsync<{ id: string; unlocked_at: string }>('SELECT * FROM achievements'),
+  ]);
+
+  const subsByTask = new Map<number, Subtask[]>();
+  for (const s of subRows) {
+    const list = subsByTask.get(s.task_id) ?? [];
+    list.push({ id: s.id, taskId: s.task_id, title: s.title, doneDate: s.done_date, position: s.position });
+    subsByTask.set(s.task_id, list);
+  }
+
+  const settings: Settings = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
+  for (const r of settingRows) {
+    try {
+      const v = JSON.parse(r.value);
+      if (r.key === 'notifications') settings.notifications = { ...settings.notifications, ...v };
+      else if (r.key === 'userName') settings.userName = v;
+      else if (r.key === 'theme') settings.theme = v;
+    } catch {
+      // повреждённое значение — оставляем значение по умолчанию
+    }
+  }
+
+  const achievements: Record<string, string> = {};
+  for (const a of achRows) achievements[a.id] = a.unlocked_at;
+
+  return {
+    tasks: taskRows.map((r) => ({
+      id: r.id,
+      title: r.title,
+      description: r.description,
+      dateKey: r.date_key,
+      time: r.time,
+      priority: r.priority,
+      categoryId: r.category_id,
+      repeat: r.repeat,
+      createdAt: r.created_at,
+      subtasks: subsByTask.get(r.id) ?? [],
+    })),
+    categories: catRows.map((c) => ({ id: c.id, name: c.name, color: c.color, icon: c.icon, isCustom: !!c.is_custom })),
+    completions: compRows.map((c) => ({
+      taskId: c.task_id,
+      dateKey: c.date_key,
+      title: c.title,
+      priority: c.priority,
+      categoryId: c.category_id,
+      xp: c.xp,
+      completedAt: c.completed_at,
+    })),
+    totalXp: xpRow?.total ?? 0,
+    settings,
+    achievements,
+  };
+}
+
+// ---------- Задачи ----------
+
+export interface TaskInput {
+  title: string;
+  description: string;
+  dateKey: string;
+  time: string | null;
+  priority: Priority;
+  categoryId: number | null;
+  repeat: Repeat;
+  subtasks: { id?: number; title: string; doneDate: string | null }[];
+}
+
+export async function saveTask(id: number | null, input: TaskInput): Promise<number> {
+  const db = await getDb();
+  let taskId = id ?? 0;
+  await db.withTransactionAsync(async () => {
+    if (id == null) {
+      const res = await db.runAsync(
+        'INSERT INTO tasks (title, description, date_key, time, priority, category_id, repeat, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        input.title,
+        input.description,
+        input.dateKey,
+        input.time,
+        input.priority,
+        input.categoryId,
+        input.repeat,
+        new Date().toISOString(),
+      );
+      taskId = Number(res.lastInsertRowId);
+    } else {
+      await db.runAsync(
+        'UPDATE tasks SET title = ?, description = ?, date_key = ?, time = ?, priority = ?, category_id = ?, repeat = ? WHERE id = ?',
+        input.title,
+        input.description,
+        input.dateKey,
+        input.time,
+        input.priority,
+        input.categoryId,
+        input.repeat,
+        id,
+      );
+    }
+    const keepIds = input.subtasks.filter((s) => s.id != null).map((s) => s.id as number);
+    if (keepIds.length) {
+      await db.runAsync(
+        `DELETE FROM subtasks WHERE task_id = ? AND id NOT IN (${keepIds.map(() => '?').join(',')})`,
+        taskId,
+        ...keepIds,
+      );
+    } else {
+      await db.runAsync('DELETE FROM subtasks WHERE task_id = ?', taskId);
+    }
+    for (let i = 0; i < input.subtasks.length; i++) {
+      const s = input.subtasks[i];
+      if (s.id != null) {
+        await db.runAsync('UPDATE subtasks SET title = ?, done_date = ?, position = ? WHERE id = ?', s.title, s.doneDate, i, s.id);
+      } else {
+        await db.runAsync('INSERT INTO subtasks (task_id, title, done_date, position) VALUES (?, ?, ?, ?)', taskId, s.title, s.doneDate, i);
+      }
+    }
+  });
+  return taskId;
+}
+
+export async function deleteTask(id: number) {
+  const db = await getDb();
+  // История выполнений и полученный XP сохраняются — заработанное не отнимается.
+  await db.runAsync('DELETE FROM tasks WHERE id = ?', id);
+}
+
+export async function moveTask(id: number, dateKey: string) {
+  const db = await getDb();
+  await db.runAsync('UPDATE tasks SET date_key = ? WHERE id = ?', dateKey, id);
+}
+
+export async function setSubtaskDone(subtaskId: number, doneDate: string | null) {
+  const db = await getDb();
+  await db.runAsync('UPDATE subtasks SET done_date = ? WHERE id = ?', doneDate, subtaskId);
+}
+
+// ---------- Выполнение и XP ----------
+
+export async function addCompletion(c: Completion) {
+  const db = await getDb();
+  await db.withTransactionAsync(async () => {
+    await db.runAsync(
+      'INSERT OR IGNORE INTO completions (task_id, date_key, title, priority, category_id, xp, completed_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      c.taskId,
+      c.dateKey,
+      c.title,
+      c.priority,
+      c.categoryId,
+      c.xp,
+      c.completedAt,
+    );
+    // Ключ уникален: XP за одно и то же выполнение нельзя получить дважды.
+    await db.runAsync(
+      'INSERT OR IGNORE INTO xp_events (key, amount, created_at) VALUES (?, ?, ?)',
+      `task:${c.taskId}:${c.dateKey}`,
+      c.xp,
+      c.completedAt,
+    );
+  });
+}
+
+export async function removeCompletion(taskId: number, dateKey: string) {
+  const db = await getDb();
+  await db.withTransactionAsync(async () => {
+    await db.runAsync('DELETE FROM completions WHERE task_id = ? AND date_key = ?', taskId, dateKey);
+    await db.runAsync('DELETE FROM xp_events WHERE key = ?', `task:${taskId}:${dateKey}`);
+  });
+}
+
+export async function setDailyBonus(dateKey: string, amount: number | null) {
+  const db = await getDb();
+  const key = `bonus:${dateKey}`;
+  if (amount == null) await db.runAsync('DELETE FROM xp_events WHERE key = ?', key);
+  else await db.runAsync('INSERT OR IGNORE INTO xp_events (key, amount, created_at) VALUES (?, ?, ?)', key, amount, new Date().toISOString());
+}
+
+export async function hasDailyBonus(dateKey: string): Promise<boolean> {
+  const db = await getDb();
+  const row = await db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM xp_events WHERE key = ?', `bonus:${dateKey}`);
+  return !!row && row.n > 0;
+}
+
+// ---------- Категории ----------
+
+export async function addCategory(name: string, color: string, icon: string): Promise<number> {
+  const db = await getDb();
+  const res = await db.runAsync('INSERT INTO categories (name, color, icon, is_custom) VALUES (?, ?, ?, 1)', name, color, icon);
+  return Number(res.lastInsertRowId);
+}
+
+export async function deleteCategory(id: number) {
+  const db = await getDb();
+  await db.withTransactionAsync(async () => {
+    await db.runAsync('UPDATE tasks SET category_id = NULL WHERE category_id = ?', id);
+    await db.runAsync('DELETE FROM categories WHERE id = ? AND is_custom = 1', id);
+  });
+}
+
+// ---------- Настройки и достижения ----------
+
+export async function saveSetting(key: 'userName' | 'theme' | 'notifications', value: unknown) {
+  const db = await getDb();
+  await db.runAsync('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', key, JSON.stringify(value));
+}
+
+export async function unlockAchievement(id: string) {
+  const db = await getDb();
+  await db.runAsync('INSERT OR IGNORE INTO achievements (id, unlocked_at) VALUES (?, ?)', id, new Date().toISOString());
+}
