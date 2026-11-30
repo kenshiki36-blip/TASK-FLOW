@@ -32,6 +32,7 @@ export const DEFAULT_SETTINGS: Settings = {
     unfinishedEnabled: true,
     unfinishedTime: '19:00',
   },
+  catNames: {},
 };
 
 export function getDb(): Promise<SQLite.SQLiteDatabase> {
@@ -172,6 +173,7 @@ export async function loadAll(): Promise<Snapshot> {
       if (r.key === 'notifications') settings.notifications = { ...settings.notifications, ...v };
       else if (r.key === 'userName') settings.userName = v;
       else if (r.key === 'theme') settings.theme = v;
+      else if (r.key === 'catNames' && v && typeof v === 'object') settings.catNames = v;
     } catch {
       // повреждённое значение — оставляем значение по умолчанию
     }
@@ -354,7 +356,7 @@ export async function deleteCategory(id: number) {
 
 // ---------- Настройки и достижения ----------
 
-export async function saveSetting(key: 'userName' | 'theme' | 'notifications', value: unknown) {
+export async function saveSetting(key: 'userName' | 'theme' | 'notifications' | 'catNames', value: unknown) {
   const db = await getDb();
   await db.runAsync('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', key, JSON.stringify(value));
 }

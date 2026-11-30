@@ -4,7 +4,7 @@ import { Pressable, Text, View } from 'react-native';
 import { CatSvg, FOOD_COLOR, Need, WATER_COLOR } from '../../components/Cat';
 import { TaskCard } from '../../components/TaskCard';
 import { Card, EmptyState, Gap, Icon, ProgressBar, ProgressRing, Row, Screen, T } from '../../components/ui';
-import { catMood, catStates } from '../../lib/cats';
+import { catMood, catName, catStates } from '../../lib/cats';
 import { DAILY_BONUS_XP, addDays, formatLong, occurrencesOn } from '../../lib/logic';
 import { useApp } from '../../store';
 import { space } from '../../theme';
@@ -116,7 +116,7 @@ export default function Home() {
             {cats.slice(0, 3).map((s) => (
               <View key={s.cat.id} style={{ flex: 1, alignItems: 'center', gap: 4 }}>
                 <CatSvg cat={s.cat} width={56} sleeping={catMood(s).level === 'starving'} />
-                <T v="small" style={{ fontWeight: '700' }}>{s.cat.name}</T>
+                <T v="small" style={{ fontWeight: '700' }}>{catName(s.cat, data.settings.catNames)}</T>
                 <View style={{ width: '100%', gap: 3 }}>
                   <Need icon="fish" value={s.food} color={FOOD_COLOR} compact />
                   <Need icon="water" value={s.water} color={WATER_COLOR} compact />

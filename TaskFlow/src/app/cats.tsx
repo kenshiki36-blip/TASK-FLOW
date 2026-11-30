@@ -1,14 +1,16 @@
 import { router } from 'expo-router';
-import React, { useMemo } from 'react';
-import { Text, View } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Text, TextInput, View } from 'react-native';
 import { CatSvg, FOOD_COLOR, Need, WATER_COLOR } from '../components/Cat';
 import { Card, Gap, Icon, IconButton, Row, Screen, T } from '../components/ui';
-import { CATS, FOOD_BY_PRIORITY, WATER_PER_TASK, catMood, catStates } from '../lib/cats';
+import { CATS, FOOD_BY_PRIORITY, WATER_PER_TASK, catMood, catName, catStates } from '../lib/cats';
 import { useApp } from '../store';
 import { space } from '../theme';
 
 export default function CatsScreen() {
-  const { colors: c, data, level, today } = useApp();
+  const { colors: c, data, level, today, updateSettings } = useApp();
+  const names = data.settings.catNames;
+  const rename = (id: string, name: string) => updateSettings({ catNames: { ...names, [id]: name.trim() } });
   // today в зависимостях — чтобы сытость пересчитывалась при смене дня.
   const states = useMemo(() => catStates(data.completions, level.level), [data.completions, level.level, today]);
   const locked = CATS.filter((x) => x.unlockLevel > level.level);
@@ -22,7 +24,7 @@ export default function CatsScreen() {
       <Gap h={space.sm} />
       <T v="dim">
         Котики спят на твоих задачах. Выполнил задачу — котик получает корм 🐟 и воду 💧. Каждый день они снова проголодаются,
-        так что не забывай про задачи!
+        так что не забывай про задачи! Чтобы дать котику своё имя, нажми на его имя.
       </T>
       <Gap h={space.md} />
 
@@ -35,7 +37,7 @@ export default function CatsScreen() {
               <CatSvg cat={s.cat} width={84} sleeping={mood.level === 'starving'} />
               <View style={{ flex: 1, gap: 6 }}>
                 <Row style={{ justifyContent: 'space-between' }}>
-                  <T v="h3">{s.cat.name}</T>
+                  <NameInput value={catName(s.cat, names)} onSave={(v) => rename(s.cat.id, v)} />
                   <T v="small">покормлен {s.meals} раз</T>
                 </Row>
                 <Text style={{ color: moodColor, fontSize: 12, fontWeight: '700' }}>{mood.text}</Text>
@@ -77,5 +79,27 @@ export default function CatsScreen() {
         </T>
       </Card>
     </Screen>
+  );
+}
+
+/** Имя котика, которое можно переписать нажатием. */
+function NameInput({ value, onSave }: { value: string; onSave: (v: string) => void }) {
+  const { colors: c } = useApp();
+  const [text, setText] = useState(value);
+  useEffect(() => setText(value), [value]);
+  return (
+    <Row gap={4} style={{ flex: 1 }}>
+      <TextInput
+        value={text}
+        onChangeText={setText}
+        onEndEditing={() => text.trim() !== value && onSave(text)}
+        maxLength={16}
+        selectTextOnFocus
+        placeholder="Имя"
+        placeholderTextColor={c.textFaint}
+        style={{ color: c.text, fontSize: 16, fontWeight: '700', padding: 0, flexShrink: 1, minWidth: 40 }}
+      />
+      <Icon name="pencil" size={12} color={c.textFaint} />
+    </Row>
   );
 }

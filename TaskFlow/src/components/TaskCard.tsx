@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import React, { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { catForTask } from '../lib/cats';
+import { catForTask, catName } from '../lib/cats';
 import { REPEAT_LABELS, XP_BY_PRIORITY, isSubtaskDone, subtaskProgress } from '../lib/logic';
 import type { Occurrence } from '../lib/types';
 import { useApp } from '../store';
@@ -89,7 +89,7 @@ export function TaskCard({ occ, onLongPress }: { occ: Occurrence; onLongPress?: 
       {/* Котик лежит на верхнем краю карточки */}
       <View pointerEvents="none" style={{ position: 'absolute', top: 0, right: 22, flexDirection: 'row', alignItems: 'flex-end', gap: 4 }}>
         {done ? (
-          <Text style={{ color: c.textDim, fontSize: 10, fontWeight: '700', marginBottom: 8 }}>{cat.name}: ням! 🐟💧</Text>
+          <Text style={{ color: c.textDim, fontSize: 10, fontWeight: '700', marginBottom: 8 }}>{catName(cat, data.settings.catNames)}: ням! 🐟💧</Text>
         ) : null}
         <CatSvg cat={cat} width={64} sleeping={!done} />
       </View>

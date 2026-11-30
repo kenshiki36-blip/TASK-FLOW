@@ -34,6 +34,12 @@ export const WATER_DECAY_PER_DAY = 40;
 /** С чего котик начинает, пока его ещё не кормили. */
 export const START_LEVEL = 50;
 
+/** Имя котика: своё, если его задали, иначе стандартное. */
+export function catName(cat: CatDef, names: Record<string, string> | undefined): string {
+  const own = names?.[cat.id]?.trim();
+  return own ? own : cat.name;
+}
+
 export function unlockedCats(level: number): CatDef[] {
   return CATS.filter((c) => c.unlockLevel <= level);
 }

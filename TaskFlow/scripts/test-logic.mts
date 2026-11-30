@@ -175,3 +175,10 @@ test('котики: корм и вода за задачу, голод со вр
   const starving = catStates([comp(2, 'low', now)], 1, new Date(now.getTime() + 5 * 86400000));
   assert.equal(starving.find((s) => s.cat.id === 'murka')!.food, 0);
 });
+
+import { CATS, catName } from '../src/lib/cats.ts';
+test('котики: своё имя', () => {
+  assert.equal(catName(CATS[0], {}), 'Мурка');
+  assert.equal(catName(CATS[0], { murka: ' Пушок ' }), 'Пушок');
+  assert.equal(catName(CATS[0], { murka: '  ' }), 'Мурка');
+});
