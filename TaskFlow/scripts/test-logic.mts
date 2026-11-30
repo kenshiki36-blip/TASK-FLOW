@@ -187,3 +187,19 @@ test('котики: коробка — кошелёк, шансы и случа�
   }
   assert.ok(BREEDS.some((b) => b.id === 'sphynx') && BREEDS.some((b) => b.id === 'scottish'));
 });
+
+import { catShapes, mousePixels } from '../src/lib/catArt.ts';
+test('рисунок котика: все позы всех пород без ошибок в координатах', () => {
+  const poses = [
+    { kind: 'walk' as const }, ...Array.from({ length: 8 }, (_, i) => ({ kind: 'walk' as const, phase: i / 8 })),
+    { kind: 'sit' as const }, { kind: 'sit' as const, mouthOpen: true }, { kind: 'sit' as const, swat: true },
+    ...Array.from({ length: 6 }, (_, i) => ({ kind: 'sit' as const, groom: i / 6 })),
+    { kind: 'lie' as const }, { kind: 'lie' as const, breath: 0.3 },
+  ];
+  for (const b of BREEDS) for (const look of b.looks) for (const p of poses) {
+    const shapes = catShapes(look, p);
+    assert.ok(shapes.length > 10);
+    assert.ok(!JSON.stringify(shapes).includes('NaN'), `${b.id} ${JSON.stringify(p)}`);
+  }
+  assert.ok(mousePixels(0).length > 50 && mousePixels(1, 2).length > 50);
+});

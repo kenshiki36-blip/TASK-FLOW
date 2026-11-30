@@ -6,7 +6,7 @@ import { REPEAT_LABELS, XP_BY_PRIORITY, isSubtaskDone, subtaskProgress } from '.
 import type { Occurrence } from '../lib/types';
 import { useApp } from '../store';
 import { PRIORITY_COLORS, radius, space } from '../theme';
-import { CatArt } from './Cat';
+import { LiveCat, STRIP_H } from './LiveCat';
 import { Checkbox, Icon, ProgressBar, T } from './ui';
 
 export function TaskCard({ occ, onLongPress }: { occ: Occurrence; onLongPress?: () => void }) {
@@ -21,7 +21,7 @@ export function TaskCard({ occ, onLongPress }: { occ: Occurrence; onLongPress?: 
   const cat = catForTask(task.id, data.pets, completedAt);
 
   return (
-    <View style={{ paddingTop: cat ? 38 : 0 }}>
+    <View style={{ paddingTop: cat ? STRIP_H : 0 }}>
     <Pressable
       onPress={() => router.push({ pathname: '/task/[id]', params: { id: String(task.id), date: dateKey } })}
       onLongPress={onLongPress}
@@ -88,14 +88,9 @@ export function TaskCard({ occ, onLongPress }: { occ: Occurrence; onLongPress?: 
         </View>
       ) : null}
     </Pressable>
-      {/* Котик идёт по верхнему краю карточки */}
+      {/* Живой котик над карточкой: гуляет, спит, играет */}
       {cat ? (
-        <View pointerEvents="none" style={{ position: 'absolute', top: 0, right: 18, flexDirection: 'row', alignItems: 'flex-end', gap: 4 }}>
-          <Text style={{ color: done ? c.success : c.textFaint, fontSize: 10, fontWeight: '700', marginBottom: 8 }}>
-            {done ? `${cat.name}: ням! 🐟💧` : cat.name}
-          </Text>
-          <CatArt look={lookOf(cat)} width={64} />
-        </View>
+        <LiveCat look={lookOf(cat)} label={done ? `${cat.name}: ням! 🐟💧` : cat.name} labelColor={done ? c.success : c.textFaint} />
       ) : null}
     </View>
   );
