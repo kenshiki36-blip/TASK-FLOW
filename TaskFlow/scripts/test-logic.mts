@@ -160,8 +160,11 @@ test('котики: корм и вода за задачу, голод со вр
   const later = catStates([comp(3, 'high', now)], cats, new Date(now.getTime() + 86400000))[1];
   assert.deepEqual([later.food, later.water], [70, 35]);
   assert.equal(catMood(later).level, 'hungry');
+  // Через 5 дней — не ниже 20%: котики скучают, но не страдают
   const starving = catStates([comp(3, 'low', now)], cats, new Date(now.getTime() + 5 * 86400000))[1];
-  assert.equal(starving.food, 0);
+  assert.deepEqual([starving.food, starving.water], [20, 20]);
+  assert.equal(catMood(starving).level, 'starving');
+  assert.equal(catStates([], cats, new Date(now.getTime() + 30 * 86400000))[0].food, 50);
 });
 
 test('котики: новый котик не забирает старую историю', () => {

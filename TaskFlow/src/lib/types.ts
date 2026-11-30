@@ -60,6 +60,8 @@ export interface Settings {
   userName: string;
   theme: 'dark' | 'light';
   notifications: NotificationSettings;
+  /** Котики на задачах двигаются (иначе спокойно спят). */
+  liveCats: boolean;
 }
 
 /** Одно «появление» задачи в конкретный день (у повторяющихся их много). */

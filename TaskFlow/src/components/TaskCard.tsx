@@ -92,6 +92,7 @@ export function TaskCard({ occ, onLongPress }: { occ: Occurrence; onLongPress?: 
       {cat ? (
         <LiveCat
           cat={{ look: lookOf(cat), outfit: cat.outfit, house: cat.house, size: sizeOf(cat), name: cat.name }}
+          animated={data.settings.liveCats}
           label={done ? `${cat.name}: ням! 🐟💧` : cat.name} labelColor={done ? c.success : c.textFaint} />
       ) : null}
     </View>

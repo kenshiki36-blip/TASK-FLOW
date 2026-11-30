@@ -68,7 +68,7 @@ interface ViewState {
 
 type OwnCat = Omit<CatActor, 'key' | 'homeStrip'>;
 
-export function LiveCat({ cat, label, labelColor }: { cat: OwnCat; label: string; labelColor: string }) {
+export function LiveCat({ cat, label, labelColor, animated = true }: { cat: OwnCat; label: string; labelColor: string; animated?: boolean }) {
   const id = useId();
   const ownKey = id + ':own';
   const focused = useIsFocused();
@@ -114,7 +114,21 @@ export function LiveCat({ cat, label, labelColor }: { cat: OwnCat; label: string
     return () => sub.remove();
   }, []);
 
-  const running = focused && appActive && width > CAT_W * 2;
+  const running = animated && focused && appActive && width > CAT_W * 2;
+
+  // Живые котики выключены: свой котик спокойно спит на задаче (в своём домике).
+  useEffect(() => {
+    if (animated || width <= 0) return;
+    if (!actorsRef.current.some((a) => a.key === ownKey)) {
+      catWorld.setLocation(id, id);
+      setActorsSync((l) => [...l, { ...ownRef.current, key: ownKey, homeStrip: id }]);
+    }
+    const r = getRt(ownKey);
+    r.xVal = Math.max(0, width - CAT_W * cat.size - 8);
+    r.x.setValue(r.xVal);
+    setViews((v) => ({ ...v, [ownKey]: { pose: { kind: 'lie' }, dir: 1, bubble: null } }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [animated, width]);
 
   /** Котик прыгает к нам на полоску (из гостей или в гости). */
   const receive = (a: CatActor) => {

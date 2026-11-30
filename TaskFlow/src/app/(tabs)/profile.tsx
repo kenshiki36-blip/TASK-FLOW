@@ -117,6 +117,10 @@ export default function ProfileScreen() {
           value={data.settings.theme === 'dark'}
           onChange={(v) => updateSettings({ theme: v ? 'dark' : 'light' })}
         />
+        <SwitchRow icon="paw" label="Живые котики на задачах" value={data.settings.liveCats} onChange={(v) => updateSettings({ liveCats: v })} />
+        <T v="small" style={{ marginTop: 4 }}>
+          Выключи, чтобы сосредоточиться: котики будут тихо спать на задачах и не будут бегать и ходить в гости.
+        </T>
       </Card>
 
       <Gap />

@@ -33,6 +33,7 @@ export const DEFAULT_SETTINGS: Settings = {
     unfinishedEnabled: true,
     unfinishedTime: '19:00',
   },
+  liveCats: true,
 };
 
 export function getDb(): Promise<SQLite.SQLiteDatabase> {
@@ -235,6 +236,7 @@ export async function loadAll(): Promise<Snapshot> {
       if (r.key === 'notifications') settings.notifications = { ...settings.notifications, ...v };
       else if (r.key === 'userName') settings.userName = v;
       else if (r.key === 'theme') settings.theme = v;
+      else if (r.key === 'liveCats') settings.liveCats = !!v;
     } catch {
       // повреждённое значение — оставляем значение по умолчанию
     }
@@ -484,7 +486,7 @@ export async function renamePet(id: number, name: string) {
 
 // ---------- Настройки и достижения ----------
 
-export async function saveSetting(key: 'userName' | 'theme' | 'notifications', value: unknown) {
+export async function saveSetting(key: 'userName' | 'theme' | 'notifications' | 'liveCats', value: unknown) {
   const db = await getDb();
   await db.runAsync('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', key, JSON.stringify(value));
 }

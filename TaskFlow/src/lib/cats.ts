@@ -199,6 +199,8 @@ export const FOOD_DECAY_PER_DAY = 30;
 export const WATER_DECAY_PER_DAY = 40;
 /** С чего котик начинает, пока его ещё не кормили. */
 export const START_LEVEL = 50;
+/** Ниже этого сытость не опускается — котики скучают, но не страдают. */
+export const MIN_LEVEL = 20;
 
 /**
  * Какой котик на задаче. at — момент выполнения: тогда выбираются только
@@ -232,8 +234,8 @@ export function catStates(completions: Completion[], cats: PetCat[], now: Date =
   const decay = (s: S, t: number) => {
     if (!Number.isNaN(s.t) && t > s.t) {
       const days = (t - s.t) / 86400000;
-      s.food = clamp(s.food - FOOD_DECAY_PER_DAY * days);
-      s.water = clamp(s.water - WATER_DECAY_PER_DAY * days);
+      s.food = Math.max(Math.min(s.food, MIN_LEVEL), clamp(s.food - FOOD_DECAY_PER_DAY * days));
+      s.water = Math.max(Math.min(s.water, MIN_LEVEL), clamp(s.water - WATER_DECAY_PER_DAY * days));
     }
     if (Number.isNaN(s.t) || t > s.t) s.t = t;
   };
@@ -274,7 +276,7 @@ export function catStates(completions: Completion[], cats: PetCat[], now: Date =
 export function catMood(s: Pick<CatState, 'food' | 'water'>): { text: string; level: 'happy' | 'ok' | 'hungry' | 'starving' } {
   const v = Math.min(s.food, s.water);
   if (v >= 70) return { text: 'Мурчит от счастья', level: 'happy' };
-  if (v >= 40) return { text: 'Всё хорошо', level: 'ok' };
-  if (v >= 15) return { text: 'Хочет кушать', level: 'hungry' };
-  return { text: 'Очень голодный — выполни задачу!', level: 'starving' };
+  if (v >= 45) return { text: 'Всё хорошо', level: 'ok' };
+  if (v > MIN_LEVEL) return { text: 'Хочет кушать', level: 'hungry' };
+  return { text: 'Соскучился — выполни задачу, и он поест', level: 'starving' };
 }
