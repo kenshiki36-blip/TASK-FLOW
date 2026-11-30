@@ -1,25 +1,27 @@
 import { router } from 'expo-router';
 import React, { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { catForTask, catName } from '../lib/cats';
+import { catForTask, lookOf } from '../lib/cats';
 import { REPEAT_LABELS, XP_BY_PRIORITY, isSubtaskDone, subtaskProgress } from '../lib/logic';
 import type { Occurrence } from '../lib/types';
 import { useApp } from '../store';
 import { PRIORITY_COLORS, radius, space } from '../theme';
-import { CatSvg } from './Cat';
+import { CatArt } from './Cat';
 import { Checkbox, Icon, ProgressBar, T } from './ui';
 
 export function TaskCard({ occ, onLongPress }: { occ: Occurrence; onLongPress?: () => void }) {
-  const { colors: c, data, level, toggleTask, toggleSubtask } = useApp();
+  const { colors: c, data, toggleTask, toggleSubtask } = useApp();
   const [expanded, setExpanded] = useState(false);
   const { task, dateKey, done, overdue } = occ;
   const category = data.categories.find((x) => x.id === task.categoryId);
   const progress = subtaskProgress(task, dateKey);
   const doneSubs = task.subtasks.filter((s) => isSubtaskDone(task, s.doneDate, dateKey)).length;
-  const cat = catForTask(task.id, level.level);
+  // Котик, который «гуляет» по задаче (у выполненной — тот, кого за неё покормили).
+  const completedAt = done ? data.completions.find((x) => x.taskId === task.id && x.dateKey === dateKey)?.completedAt : undefined;
+  const cat = catForTask(task.id, data.pets, completedAt);
 
   return (
-    <View style={{ paddingTop: 34 }}>
+    <View style={{ paddingTop: cat ? 38 : 0 }}>
     <Pressable
       onPress={() => router.push({ pathname: '/task/[id]', params: { id: String(task.id), date: dateKey } })}
       onLongPress={onLongPress}
@@ -86,13 +88,15 @@ export function TaskCard({ occ, onLongPress }: { occ: Occurrence; onLongPress?: 
         </View>
       ) : null}
     </Pressable>
-      {/* Котик лежит на верхнем краю карточки */}
-      <View pointerEvents="none" style={{ position: 'absolute', top: 0, right: 22, flexDirection: 'row', alignItems: 'flex-end', gap: 4 }}>
-        {done ? (
-          <Text style={{ color: c.textDim, fontSize: 10, fontWeight: '700', marginBottom: 8 }}>{catName(cat, data.settings.catNames)}: ням! 🐟💧</Text>
-        ) : null}
-        <CatSvg cat={cat} width={64} sleeping={!done} />
-      </View>
+      {/* Котик идёт по верхнему краю карточки */}
+      {cat ? (
+        <View pointerEvents="none" style={{ position: 'absolute', top: 0, right: 18, flexDirection: 'row', alignItems: 'flex-end', gap: 4 }}>
+          <Text style={{ color: done ? c.success : c.textFaint, fontSize: 10, fontWeight: '700', marginBottom: 8 }}>
+            {done ? `${cat.name}: ням! 🐟💧` : cat.name}
+          </Text>
+          <CatArt look={lookOf(cat)} width={64} />
+        </View>
+      ) : null}
     </View>
   );
 }

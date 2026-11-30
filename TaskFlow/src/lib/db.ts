@@ -4,11 +4,12 @@
  * Слой специально отделён: позже сюда можно добавить облачную синхронизацию.
  */
 import * as SQLite from 'expo-sqlite';
+import type { PetCat } from './cats';
 import type { Category, Completion, Priority, Repeat, Settings, Subtask, Task } from './types';
 
 let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
 
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 
 export const DEFAULT_CATEGORIES: Omit<Category, 'id'>[] = [
   { name: 'Учёба', color: '#5B8CFF', icon: 'school', isCustom: false },
@@ -32,7 +33,6 @@ export const DEFAULT_SETTINGS: Settings = {
     unfinishedEnabled: true,
     unfinishedTime: '19:00',
   },
-  catNames: {},
 };
 
 export function getDb(): Promise<SQLite.SQLiteDatabase> {
@@ -51,7 +51,31 @@ async function migrate(db: SQLite.SQLiteDatabase) {
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
   const version = row?.user_version ?? 0;
   if (version >= SCHEMA_VERSION) return;
+  if (version < 1) await migrateV1(db);
+  if (version < 2) await migrateV2(db);
+  await db.execAsync(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+}
 
+/** Версия 2: коллекция котиков; двое стартовых котиков бесплатно. */
+async function migrateV2(db: SQLite.SQLiteDatabase) {
+  await db.execAsync(`
+    CREATE TABLE IF NOT EXISTS cats (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      breed TEXT NOT NULL,
+      variant INTEGER NOT NULL DEFAULT 0,
+      name TEXT NOT NULL,
+      cost INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT ''
+    );
+  `);
+  const n = await db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM cats');
+  if (!n || n.n === 0) {
+    await db.runAsync("INSERT INTO cats (breed, variant, name, cost, created_at) VALUES ('domestic', 0, 'Мурка', 0, '')");
+    await db.runAsync("INSERT INTO cats (breed, variant, name, cost, created_at) VALUES ('domestic', 1, 'Барсик', 0, '')");
+  }
+}
+
+async function migrateV1(db: SQLite.SQLiteDatabase) {
   await db.execAsync(`
     CREATE TABLE IF NOT EXISTS categories (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -111,7 +135,6 @@ async function migrate(db: SQLite.SQLiteDatabase) {
       await db.runAsync('INSERT INTO categories (name, color, icon, is_custom) VALUES (?, ?, ?, 0)', c.name, c.color, c.icon);
     }
   }
-  await db.execAsync(`PRAGMA user_version = ${SCHEMA_VERSION}`);
 }
 
 // ---------- Чтение ----------
@@ -135,11 +158,12 @@ export interface Snapshot {
   totalXp: number;
   settings: Settings;
   achievements: Record<string, string>;
+  pets: PetCat[];
 }
 
 export async function loadAll(): Promise<Snapshot> {
   const db = await getDb();
-  const [taskRows, subRows, catRows, compRows, xpRow, settingRows, achRows] = await Promise.all([
+  const [taskRows, subRows, catRows, compRows, xpRow, settingRows, achRows, petRows] = await Promise.all([
     db.getAllAsync<TaskRow>('SELECT * FROM tasks ORDER BY id'),
     db.getAllAsync<{ id: number; task_id: number; title: string; done_date: string | null; position: number }>(
       'SELECT * FROM subtasks ORDER BY position, id',
@@ -157,6 +181,7 @@ export async function loadAll(): Promise<Snapshot> {
     db.getFirstAsync<{ total: number | null }>('SELECT SUM(amount) AS total FROM xp_events'),
     db.getAllAsync<{ key: string; value: string }>('SELECT * FROM settings'),
     db.getAllAsync<{ id: string; unlocked_at: string }>('SELECT * FROM achievements'),
+    db.getAllAsync<{ id: number; breed: string; variant: number; name: string; cost: number; created_at: string }>('SELECT * FROM cats ORDER BY id'),
   ]);
 
   const subsByTask = new Map<number, Subtask[]>();
@@ -173,7 +198,6 @@ export async function loadAll(): Promise<Snapshot> {
       if (r.key === 'notifications') settings.notifications = { ...settings.notifications, ...v };
       else if (r.key === 'userName') settings.userName = v;
       else if (r.key === 'theme') settings.theme = v;
-      else if (r.key === 'catNames' && v && typeof v === 'object') settings.catNames = v;
     } catch {
       // повреждённое значение — оставляем значение по умолчанию
     }
@@ -208,6 +232,7 @@ export async function loadAll(): Promise<Snapshot> {
     totalXp: xpRow?.total ?? 0,
     settings,
     achievements,
+    pets: petRows.map((p) => ({ id: p.id, breed: p.breed, variant: p.variant, name: p.name, cost: p.cost, createdAt: p.created_at })),
   };
 }
 
@@ -354,9 +379,29 @@ export async function deleteCategory(id: number) {
   });
 }
 
+// ---------- Котики ----------
+
+export async function addPet(breed: string, variant: number, name: string, cost: number): Promise<number> {
+  const db = await getDb();
+  const r = await db.runAsync(
+    'INSERT INTO cats (breed, variant, name, cost, created_at) VALUES (?, ?, ?, ?, ?)',
+    breed,
+    variant,
+    name,
+    cost,
+    new Date().toISOString(),
+  );
+  return r.lastInsertRowId;
+}
+
+export async function renamePet(id: number, name: string) {
+  const db = await getDb();
+  await db.runAsync('UPDATE cats SET name = ? WHERE id = ?', name, id);
+}
+
 // ---------- Настройки и достижения ----------
 
-export async function saveSetting(key: 'userName' | 'theme' | 'notifications' | 'catNames', value: unknown) {
+export async function saveSetting(key: 'userName' | 'theme' | 'notifications', value: unknown) {
   const db = await getDb();
   await db.runAsync('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', key, JSON.stringify(value));
 }

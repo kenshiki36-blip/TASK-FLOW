@@ -60,8 +60,6 @@ export interface Settings {
   userName: string;
   theme: 'dark' | 'light';
   notifications: NotificationSettings;
-  /** Свои имена котиков: id котика → имя. */
-  catNames: Record<string, string>;
 }
 
 /** Одно «появление» задачи в конкретный день (у повторяющихся их много). */

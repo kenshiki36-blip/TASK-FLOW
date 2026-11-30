@@ -1,10 +1,10 @@
 import { router } from 'expo-router';
 import React, { useMemo } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { CatSvg, FOOD_COLOR, Need, WATER_COLOR } from '../../components/Cat';
+import { CatArt, FOOD_COLOR, Need, WATER_COLOR } from '../../components/Cat';
 import { TaskCard } from '../../components/TaskCard';
 import { Card, EmptyState, Gap, Icon, ProgressBar, ProgressRing, Row, Screen, T } from '../../components/ui';
-import { catMood, catName, catStates } from '../../lib/cats';
+import { BOX_PRICE, catMood, catStates, lookOf } from '../../lib/cats';
 import { DAILY_BONUS_XP, addDays, formatLong, occurrencesOn } from '../../lib/logic';
 import { useApp } from '../../store';
 import { space } from '../../theme';
@@ -17,7 +17,7 @@ function greeting(hour: number) {
 }
 
 export default function Home() {
-  const { colors: c, data, today, doneIndex, level, streak } = useApp();
+  const { colors: c, data, today, doneIndex, level, streak, wallet } = useApp();
   const occ = useMemo(() => occurrencesOn(data.tasks, doneIndex, today, today), [data.tasks, doneIndex, today]);
   // Просроченные задачи прошлых дней (за последние 30 дней), чтобы их не потерять.
   const overdue = useMemo(() => {
@@ -28,7 +28,7 @@ export default function Home() {
     return list;
   }, [data.tasks, doneIndex, today]);
 
-  const cats = useMemo(() => catStates(data.completions, level.level), [data.completions, level.level, today]);
+  const cats = useMemo(() => catStates(data.completions, data.pets), [data.completions, data.pets, today]);
   const hungry = cats.filter((s) => catMood(s).level === 'hungry' || catMood(s).level === 'starving').length;
 
   const done = occ.filter((o) => o.done).length;
@@ -115,8 +115,8 @@ export default function Home() {
           <View style={{ flexDirection: 'row', gap: space.md }}>
             {cats.slice(0, 3).map((s) => (
               <View key={s.cat.id} style={{ flex: 1, alignItems: 'center', gap: 4 }}>
-                <CatSvg cat={s.cat} width={56} sleeping={catMood(s).level === 'starving'} />
-                <T v="small" style={{ fontWeight: '700' }}>{catName(s.cat, data.settings.catNames)}</T>
+                <CatArt look={lookOf(s.cat)} width={72} />
+                <T v="small" style={{ fontWeight: '700' }}>{s.cat.name}</T>
                 <View style={{ width: '100%', gap: 3 }}>
                   <Need icon="fish" value={s.food} color={FOOD_COLOR} compact />
                   <Need icon="water" value={s.water} color={WATER_COLOR} compact />
@@ -124,6 +124,12 @@ export default function Home() {
               </View>
             ))}
           </View>
+          {wallet >= BOX_PRICE ? (
+            <Row gap={6}>
+              <Icon name="gift" size={14} color={c.accent2} />
+              <Text style={{ color: c.accent2, fontSize: 12, fontWeight: '700' }}>Можно открыть коробку с новым котиком!</Text>
+            </Row>
+          ) : null}
         </Card>
       </Pressable>
 

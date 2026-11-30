@@ -142,43 +142,48 @@ test('достижения', () => {
 });
 
 // ---------- Котики ----------
-import { catForTask, catMood, catStates, unlockedCats } from '../src/lib/cats.ts';
+import { BREEDS, RARITY, catForTask, catMood, catStates, rollCat, spendableXp } from '../src/lib/cats.ts';
+import type { PetCat } from '../src/lib/cats.ts';
 
-test('котики: открываются по уровням и распределяются по задачам', () => {
-  assert.equal(unlockedCats(1).length, 2);
-  assert.equal(unlockedCats(10).length, 6);
-  assert.equal(catForTask(1, 1).id, 'barsik');
-  assert.equal(catForTask(2, 1).id, 'murka');
+const pet = (id: number, createdAt = '', cost = 0): PetCat => ({ id, breed: 'domestic', variant: 0, name: 'Кот' + id, cost, createdAt });
+const comp = (taskId: number, priority: 'low' | 'medium' | 'high', at: Date) => ({
+  taskId, dateKey: '2026-11-30', title: 't', priority, categoryId: null, xp: 10, completedAt: at.toISOString(),
 });
 
 test('котики: корм и вода за задачу, голод со временем', () => {
   const now = new Date(2026, 10, 30, 12, 0, 0);
-  const comp = (taskId: number, priority: 'low' | 'medium' | 'high', at: Date) => ({
-    taskId, dateKey: '2026-11-30', title: 't', priority, categoryId: null, xp: 10, completedAt: at.toISOString(),
-  });
-  // Никого не кормили — стартовые 50/50
-  const empty = catStates([], 1, now);
-  assert.deepEqual(empty.map((s) => [s.food, s.water]), [[50, 50], [50, 50]]);
-  // Мурка (задача 2) получила высокий приоритет только что
-  const fed = catStates([comp(2, 'high', now)], 1, now);
-  const murka = fed.find((s) => s.cat.id === 'murka')!;
-  assert.equal(murka.food, 100);
-  assert.equal(murka.water, 75);
-  assert.equal(murka.meals, 1);
-  // Через сутки: корм -30, вода -40
-  const later = catStates([comp(2, 'high', now)], 1, new Date(now.getTime() + 86400000));
-  const m2 = later.find((s) => s.cat.id === 'murka')!;
-  assert.equal(m2.food, 70);
-  assert.equal(m2.water, 35);
-  assert.equal(catMood(m2).level, 'hungry');
-  // Через 5 дней — ноль, не уходит в минус
-  const starving = catStates([comp(2, 'low', now)], 1, new Date(now.getTime() + 5 * 86400000));
-  assert.equal(starving.find((s) => s.cat.id === 'murka')!.food, 0);
+  const cats = [pet(1), pet(2)];
+  assert.deepEqual(catStates([], cats, now).map((s) => [s.food, s.water]), [[50, 50], [50, 50]]);
+  // задача 3 → котик с индексом 3 % 2 = 1 (второй)
+  const fed = catStates([comp(3, 'high', now)], cats, now)[1];
+  assert.deepEqual([fed.food, fed.water, fed.meals], [100, 75, 1]);
+  const later = catStates([comp(3, 'high', now)], cats, new Date(now.getTime() + 86400000))[1];
+  assert.deepEqual([later.food, later.water], [70, 35]);
+  assert.equal(catMood(later).level, 'hungry');
+  const starving = catStates([comp(3, 'low', now)], cats, new Date(now.getTime() + 5 * 86400000))[1];
+  assert.equal(starving.food, 0);
 });
 
-import { CATS, catName } from '../src/lib/cats.ts';
-test('котики: своё имя', () => {
-  assert.equal(catName(CATS[0], {}), 'Мурка');
-  assert.equal(catName(CATS[0], { murka: ' Пушок ' }), 'Пушок');
-  assert.equal(catName(CATS[0], { murka: '  ' }), 'Мурка');
+test('котики: новый котик не забирает старую историю', () => {
+  const t1 = new Date(2026, 10, 29, 12, 0, 0);
+  const cats = [pet(1), pet(2, new Date(2026, 10, 30, 9, 0, 0).toISOString(), 20)];
+  // задача 1 выполнена до появления второго котика → её получил первый
+  assert.equal(catForTask(1, cats, t1.toISOString())!.id, 1);
+  assert.equal(catForTask(1, cats)!.id, 2);
+  const st = catStates([comp(1, 'high', t1)], cats, t1);
+  assert.equal(st[0].meals, 1);
+  assert.equal(st[1].meals, 0);
+});
+
+test('котики: коробка — кошелёк, шансы и случайная порода', () => {
+  assert.equal(spendableXp(100, [pet(1), pet(2, 'x', 20), pet(3, 'y', 20)]), 60);
+  assert.equal(Object.values(RARITY).reduce((s, r) => s + r.chance, 0), 100);
+  assert.equal(BREEDS.find((b) => b.id === rollCat(() => 0.0).breed)!.rarity, 'common');
+  assert.equal(BREEDS.find((b) => b.id === rollCat(() => 0.999).breed)!.rarity, 'legendary');
+  for (let i = 0; i < 200; i++) {
+    const r = rollCat();
+    const b = BREEDS.find((x) => x.id === r.breed)!;
+    assert.ok(b && r.variant < b.looks.length && r.name.length > 0);
+  }
+  assert.ok(BREEDS.some((b) => b.id === 'sphynx') && BREEDS.some((b) => b.id === 'scottish'));
 });

@@ -19,6 +19,7 @@ import {
   occurrencesOn,
   todayKey,
 } from './lib/logic';
+import { BOX_PRICE, PetCat, rollCat, spendableXp } from './lib/cats';
 import { ensurePermissions, rescheduleAll } from './lib/notifications';
 import type { Settings, Subtask, Task } from './lib/types';
 import { Palette, dark, light } from './theme';
@@ -44,6 +45,10 @@ interface AppContextValue {
   addCategory: (name: string, color: string, icon: string) => Promise<number>;
   deleteCategory: (id: number) => Promise<void>;
   updateSettings: (patch: Partial<Settings>) => Promise<void>;
+  /** XP, который можно потратить на коробки с котиками. */
+  wallet: number;
+  openBox: () => Promise<PetCat | null>;
+  renamePet: (id: number, name: string) => Promise<void>;
 }
 
 const EMPTY: db.Snapshot = {
@@ -53,6 +58,7 @@ const EMPTY: db.Snapshot = {
   totalXp: 0,
   settings: db.DEFAULT_SETTINGS,
   achievements: {},
+  pets: [],
 };
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -270,6 +276,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [reload],
   );
 
+  const openBox = useCallback(async () => {
+    const cur = dataRef.current;
+    if (spendableXp(cur.totalXp, cur.pets) < BOX_PRICE) return null;
+    const r = rollCat();
+    const id = await db.addPet(r.breed, r.variant, r.name, BOX_PRICE);
+    haptic('success');
+    await reload();
+    return dataRef.current.pets.find((p) => p.id === id) ?? null;
+  }, [reload]);
+
+  const renamePet = useCallback(
+    async (id: number, name: string) => {
+      const pet = dataRef.current.pets.find((p) => p.id === id);
+      const clean = name.trim();
+      if (!pet || !clean || clean === pet.name) return;
+      await db.renamePet(id, clean);
+      await reload();
+    },
+    [reload],
+  );
+
   const dismissCelebration = useCallback(() => setCelebrations((c) => c.slice(1)), []);
 
   const value = useMemo<AppContextValue>(() => {
@@ -293,8 +320,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       addCategory,
       deleteCategory,
       updateSettings,
+      wallet: spendableXp(data.totalXp, data.pets),
+      openBox,
+      renamePet,
     };
-  }, [data, ready, error, today, celebrations, dismissCelebration, saveTask, deleteTask, moveTask, toggleTask, toggleSubtask, addCategory, deleteCategory, updateSettings]);
+  }, [data, ready, error, today, celebrations, dismissCelebration, saveTask, deleteTask, moveTask, toggleTask, toggleSubtask, addCategory, deleteCategory, updateSettings, openBox, renamePet]);
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }

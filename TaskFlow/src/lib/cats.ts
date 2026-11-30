@@ -1,30 +1,116 @@
 /**
- * Котики. На каждой задаче спит котик; за выполнение задачи он получает
- * корм и воду. Сытость со временем падает, так что котиков нужно «кормить»
- * задачами каждый день. Всё считается из истории выполнений — отдельно
- * ничего хранить не нужно, а отмена выполнения отменяет и кормление.
+ * Котики. Котики «гуляют» по задачам; за выполнение задачи котик получает
+ * корм и воду. Сытость со временем падает. Новых котиков разных пород
+ * можно получить из коробки-сюрприза за 20 XP (уровень при этом не падает:
+ * тратится отдельный кошелёк XP).
  */
+import type { CatLook } from './catArt';
 import type { Completion, Priority } from './types';
 
-export interface CatDef {
+export type Rarity = 'common' | 'rare' | 'epic' | 'legendary';
+
+export const RARITY: Record<Rarity, { label: string; color: string; chance: number }> = {
+  common: { label: 'Обычный', color: '#A3A1B8', chance: 55 },
+  rare: { label: 'Редкий', color: '#38BDF8', chance: 28 },
+  epic: { label: 'Эпический', color: '#C084FC', chance: 13 },
+  legendary: { label: 'Легендарный', color: '#F59E0B', chance: 4 },
+};
+
+export interface Breed {
   id: string;
   name: string;
-  /** Цвет шерсти. */
-  fur: string;
-  /** Цвет полосок и кончиков ушей/хвоста. */
-  stripe: string;
-  /** С какого уровня котик появляется. */
-  unlockLevel: number;
+  rarity: Rarity;
+  /** Варианты окраса; при выпадении выбирается случайный. */
+  looks: CatLook[];
 }
 
-export const CATS: CatDef[] = [
-  { id: 'murka', name: 'Мурка', fur: '#A8A8B8', stripe: '#6B6B7E', unlockLevel: 1 },
-  { id: 'barsik', name: 'Барсик', fur: '#F5A04A', stripe: '#C26A1E', unlockLevel: 1 },
-  { id: 'snezhok', name: 'Снежок', fur: '#F1F0F7', stripe: '#C9C6D9', unlockLevel: 3 },
-  { id: 'ugolek', name: 'Уголёк', fur: '#34343F', stripe: '#1E1E26', unlockLevel: 5 },
-  { id: 'persik', name: 'Персик', fur: '#F7C59A', stripe: '#D9956A', unlockLevel: 7 },
-  { id: 'luna', name: 'Луна', fur: '#C4B5FD', stripe: '#8B5CF6', unlockLevel: 10 },
+const L = (coat: string, mark: string, eye: string, ears: CatLook['ears'], fur: CatLook['fur'], pattern: CatLook['pattern']): CatLook => ({
+  coat,
+  mark,
+  eye,
+  ears,
+  fur,
+  pattern,
+});
+
+export const BREEDS: Breed[] = [
+  {
+    id: 'domestic',
+    name: 'Дворовый',
+    rarity: 'common',
+    looks: [
+      L('#9A9AAA', '#5C5C6E', '#A3E635', 'normal', 'short', 'stripes'),
+      L('#E8913A', '#A8561A', '#FACC15', 'normal', 'short', 'stripes'),
+      L('#2E2E3A', '#2E2E3A', '#FACC15', 'normal', 'short', 'tuxedo'),
+      L('#3A3A46', '#3A3A46', '#A3E635', 'normal', 'short', 'none'),
+    ],
+  },
+  { id: 'british', name: 'Британский', rarity: 'common', looks: [L('#7D8AA3', '#7D8AA3', '#F59E0B', 'normal', 'short', 'none'), L('#C9B89A', '#C9B89A', '#F59E0B', 'normal', 'short', 'none')] },
+  { id: 'russian', name: 'Русский голубой', rarity: 'common', looks: [L('#6F7F99', '#6F7F99', '#34D399', 'normal', 'short', 'none')] },
+  {
+    id: 'scottish',
+    name: 'Шотландский вислоухий',
+    rarity: 'rare',
+    looks: [L('#8A93A8', '#8A93A8', '#F59E0B', 'fold', 'short', 'none'), L('#D8C3A0', '#B08D5E', '#F59E0B', 'fold', 'short', 'stripes')],
+  },
+  { id: 'siamese', name: 'Сиамский', rarity: 'rare', looks: [L('#EDE3D1', '#4A3A30', '#60A5FA', 'normal', 'short', 'points')] },
+  { id: 'bengal', name: 'Бенгальский', rarity: 'rare', looks: [L('#D9A55B', '#5A3A1E', '#84CC16', 'normal', 'short', 'spots'), L('#D8D4CC', '#4A4A52', '#60A5FA', 'normal', 'short', 'spots')] },
+  { id: 'mainecoon', name: 'Мейн-кун', rarity: 'epic', looks: [L('#8B6B4A', '#4A3423', '#FACC15', 'tufted', 'fluffy', 'stripes'), L('#C8C4BE', '#6E6A66', '#FACC15', 'tufted', 'fluffy', 'stripes')] },
+  { id: 'persian', name: 'Персидский', rarity: 'epic', looks: [L('#F3F1EE', '#F3F1EE', '#F59E0B', 'normal', 'fluffy', 'none'), L('#E8C9A0', '#E8C9A0', '#F59E0B', 'normal', 'fluffy', 'none')] },
+  { id: 'ragdoll', name: 'Рэгдолл', rarity: 'epic', looks: [L('#F1ECE4', '#7A6F6A', '#60A5FA', 'normal', 'fluffy', 'points')] },
+  { id: 'sphynx', name: 'Сфинкс', rarity: 'legendary', looks: [L('#E9B9A8', '#E9B9A8', '#34D399', 'big', 'hairless', 'none'), L('#B9A6A8', '#B9A6A8', '#60A5FA', 'big', 'hairless', 'none')] },
+  { id: 'savannah', name: 'Саванна', rarity: 'legendary', looks: [L('#D6B27A', '#3B2A1A', '#FACC15', 'big', 'short', 'spots')] },
 ];
+
+export const BOX_PRICE = 20;
+
+export const CAT_NAMES = [
+  'Пушок', 'Симба', 'Луна', 'Тиша', 'Боня', 'Ася', 'Кекс', 'Маркиз', 'Зефир', 'Соня', 'Тимоша', 'Плюша',
+  'Персик', 'Снежок', 'Уголёк', 'Феня', 'Муся', 'Граф', 'Мия', 'Оскар', 'Сёма', 'Ириска', 'Лео', 'Нюша',
+];
+
+/** Котик из коллекции игрока. */
+export interface PetCat {
+  id: number;
+  breed: string;
+  variant: number;
+  name: string;
+  cost: number;
+  /** Когда получен (ISO). Пустая строка — стартовый котик. */
+  createdAt: string;
+}
+
+export function breedOf(cat: Pick<PetCat, 'breed'>): Breed {
+  return BREEDS.find((b) => b.id === cat.breed) ?? BREEDS[0];
+}
+
+export function lookOf(cat: Pick<PetCat, 'breed' | 'variant'>): CatLook {
+  const b = breedOf(cat);
+  return b.looks[cat.variant % b.looks.length];
+}
+
+/** Случайная порода по шансам редкости; rnd — генератор чисел 0…1 (для тестов). */
+export function rollCat(rnd: () => number = Math.random): { breed: string; variant: number; name: string } {
+  let r = rnd() * 100;
+  let rarity: Rarity = 'common';
+  for (const k of Object.keys(RARITY) as Rarity[]) {
+    if (r < RARITY[k].chance) {
+      rarity = k;
+      break;
+    }
+    r -= RARITY[k].chance;
+  }
+  const pool = BREEDS.filter((b) => b.rarity === rarity);
+  const breed = pool[Math.floor(rnd() * pool.length) % pool.length];
+  const variant = Math.floor(rnd() * breed.looks.length) % breed.looks.length;
+  const name = CAT_NAMES[Math.floor(rnd() * CAT_NAMES.length) % CAT_NAMES.length];
+  return { breed: breed.id, variant, name };
+}
+
+/** XP, который можно потратить на коробки: весь заработанный минус потраченный. */
+export function spendableXp(totalXp: number, cats: PetCat[]): number {
+  return totalXp - cats.reduce((sum, c) => sum + c.cost, 0);
+}
 
 export const FOOD_BY_PRIORITY: Record<Priority, number> = { low: 15, medium: 30, high: 50 };
 export const WATER_PER_TASK = 25;
@@ -34,24 +120,19 @@ export const WATER_DECAY_PER_DAY = 40;
 /** С чего котик начинает, пока его ещё не кормили. */
 export const START_LEVEL = 50;
 
-/** Имя котика: своё, если его задали, иначе стандартное. */
-export function catName(cat: CatDef, names: Record<string, string> | undefined): string {
-  const own = names?.[cat.id]?.trim();
-  return own ? own : cat.name;
-}
-
-export function unlockedCats(level: number): CatDef[] {
-  return CATS.filter((c) => c.unlockLevel <= level);
-}
-
-/** Какой котик спит на задаче. */
-export function catForTask(taskId: number, level: number): CatDef {
-  const list = unlockedCats(level);
-  return list[Math.abs(taskId) % list.length];
+/**
+ * Какой котик на задаче. at — момент выполнения: тогда выбираются только
+ * котики, которые уже были у игрока, чтобы новый котик не «съел» старую историю.
+ */
+export function catForTask(taskId: number, cats: PetCat[], at?: string): PetCat | null {
+  const list = at ? cats.filter((c) => c.createdAt <= at) : cats;
+  const pool = list.length ? list : cats;
+  if (!pool.length) return null;
+  return pool[Math.abs(taskId) % pool.length];
 }
 
 export interface CatState {
-  cat: CatDef;
+  cat: PetCat;
   food: number;
   water: number;
   /** Сколько раз котика кормили за всё время. */
@@ -60,23 +141,28 @@ export interface CatState {
 
 const clamp = (v: number) => Math.max(0, Math.min(100, v));
 
-export function catStates(completions: Completion[], level: number, now: Date = new Date()): CatState[] {
-  const list = unlockedCats(level);
-  const states = new Map<string, CatState & { t: number }>();
-  for (const cat of list) states.set(cat.id, { cat, food: START_LEVEL, water: START_LEVEL, meals: 0, t: NaN });
+export function catStates(completions: Completion[], cats: PetCat[], now: Date = new Date()): CatState[] {
+  type S = CatState & { t: number };
+  const states = new Map<number, S>();
+  for (const cat of cats) {
+    const born = cat.createdAt ? Date.parse(cat.createdAt) : NaN;
+    states.set(cat.id, { cat, food: START_LEVEL, water: START_LEVEL, meals: 0, t: born });
+  }
 
-  const decay = (s: CatState & { t: number }, t: number) => {
-    if (!Number.isNaN(s.t)) {
-      const days = Math.max(0, (t - s.t) / 86400000);
+  const decay = (s: S, t: number) => {
+    if (!Number.isNaN(s.t) && t > s.t) {
+      const days = (t - s.t) / 86400000;
       s.food = clamp(s.food - FOOD_DECAY_PER_DAY * days);
       s.water = clamp(s.water - WATER_DECAY_PER_DAY * days);
     }
-    s.t = t;
+    if (Number.isNaN(s.t) || t > s.t) s.t = t;
   };
 
   const sorted = [...completions].sort((a, b) => a.completedAt.localeCompare(b.completedAt));
   for (const c of sorted) {
-    const s = states.get(catForTask(c.taskId, level).id)!;
+    const cat = catForTask(c.taskId, cats, c.completedAt);
+    if (!cat) continue;
+    const s = states.get(cat.id)!;
     const t = Date.parse(c.completedAt);
     decay(s, Number.isNaN(t) ? now.getTime() : t);
     s.food = clamp(s.food + FOOD_BY_PRIORITY[c.priority]);
@@ -84,7 +170,7 @@ export function catStates(completions: Completion[], level: number, now: Date = 
     s.meals++;
   }
 
-  return list.map((cat) => {
+  return cats.map((cat) => {
     const s = states.get(cat.id)!;
     decay(s, now.getTime());
     return { cat, food: Math.round(s.food), water: Math.round(s.water), meals: s.meals };
