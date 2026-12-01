@@ -17,7 +17,6 @@ import {
   WATER_PER_TASK,
   breedOf,
   catMood,
-  catStates,
   itemDef,
   lookOf,
   sizeOf,
@@ -30,9 +29,9 @@ import { radius, space } from '../theme';
 const MODEL: PetCat = { id: 0, breed: 'domestic', variant: 0, name: '', cost: 0, createdAt: '', outfit: null, house: null };
 
 export default function CatsScreen() {
-  const { colors: c, data, today, wallet, openBox, renamePet, setPetGear } = useApp();
+  const { colors: c, data, wallet, openBox, renamePet, setPetGear, life } = useApp();
   // today в зависимостях — чтобы сытость пересчитывалась при смене дня.
-  const states = useMemo(() => catStates(data.completions, data.pets, new Date(), data.treats), [data.completions, data.pets, data.treats, today]);
+  const states = life.states;
   const found = new Set(data.pets.map((p) => p.breed));
   const owned = new Set(data.items);
   const [reveal, setReveal] = useState<{ result: BoxResult; petId: number | null } | null>(null);

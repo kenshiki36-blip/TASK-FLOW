@@ -266,7 +266,24 @@ export interface CatState {
 const clamp = (v: number) => Math.max(0, Math.min(100, v));
 
 export function catStates(completions: Completion[], cats: PetCat[], now: Date = new Date(), treats: Treat[] = []): CatState[] {
+  return catLife(completions, cats, now, treats).states;
+}
+
+/** Ключ выполнения для журнала кормления. */
+export const fedKey = (taskId: number, dateKey: string) => `${taskId}:${dateKey}`;
+
+/**
+ * Жизнь котиков: сытость каждого и журнал «кого покормили за какую задачу».
+ * За задачу ест самый голодный котик (из тех, кто уже был) — так сыты все котики, а не только некоторые.
+ */
+export function catLife(
+  completions: Completion[],
+  cats: PetCat[],
+  now: Date = new Date(),
+  treats: Treat[] = [],
+): { states: CatState[]; fedBy: Map<string, number> } {
   type S = CatState & { t: number };
+  const fedBy = new Map<string, number>();
   const states = new Map<number, S>();
   for (const cat of cats) {
     const born = cat.createdAt ? Date.parse(cat.createdAt) : NaN;
@@ -298,21 +315,43 @@ export function catStates(completions: Completion[], cats: PetCat[], now: Date =
       continue;
     }
     const c = ev.c!;
-    const cat = catForTask(c.taskId, cats, c.completedAt);
-    if (!cat) continue;
-    const s = states.get(cat.id)!;
-    const t = Date.parse(c.completedAt);
-    decay(s, Number.isNaN(t) ? now.getTime() : t);
+    const t0 = Date.parse(c.completedAt);
+    const t = Number.isNaN(t0) ? now.getTime() : t0;
+    let pool = [...states.values()].filter((x) => x.cat.createdAt <= c.completedAt);
+    if (!pool.length) pool = [...states.values()];
+    if (!pool.length) continue;
+    for (const x of pool) decay(x, t);
+    // Самый голодный; если голодны одинаково — по номеру задачи, чтобы котики чередовались.
+    const hunger = (x: S) => Math.round(x.food + x.water);
+    const min = Math.min(...pool.map(hunger));
+    const tied = pool.filter((x) => hunger(x) === min).sort((a, b) => a.cat.id - b.cat.id);
+    const s = tied[Math.abs(c.taskId) % tied.length];
+    fedBy.set(fedKey(c.taskId, c.dateKey), s.cat.id);
     s.food = clamp(s.food + FOOD_BY_PRIORITY[c.priority]);
     s.water = clamp(s.water + WATER_PER_TASK);
     s.meals++;
   }
 
-  return cats.map((cat) => {
+  const out = cats.map((cat) => {
     const s = states.get(cat.id)!;
     decay(s, now.getTime());
     return { cat, food: Math.round(s.food), water: Math.round(s.water), meals: s.meals };
   });
+  return { states: out, fedBy };
+}
+
+/** Самое большое число котиков на одной задаче. */
+export const MAX_CATS_PER_TASK = 4;
+
+/** Раздать всех котиков по задачам на экране (по кругу), чтобы на задачах жили все. */
+export function spreadCats<T>(cats: T[], taskCount: number): T[][] {
+  const out: T[][] = Array.from({ length: taskCount }, () => []);
+  if (!taskCount) return out;
+  cats.forEach((c, k) => {
+    const i = k % taskCount;
+    if (out[i].length < MAX_CATS_PER_TASK) out[i].push(c);
+  });
+  return out;
 }
 
 export function catMood(s: Pick<CatState, 'food' | 'water'>): { text: string; level: 'happy' | 'ok' | 'hungry' | 'starving' } {

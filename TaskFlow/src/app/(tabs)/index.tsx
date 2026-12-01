@@ -5,7 +5,7 @@ import { CatArt, FOOD_COLOR, Need, WATER_COLOR } from '../../components/Cat';
 import { QuickAdd } from '../../components/QuickAdd';
 import { TaskCard } from '../../components/TaskCard';
 import { Card, EmptyState, Gap, Icon, ProgressBar, ProgressRing, Row, Screen, T } from '../../components/ui';
-import { BOX_PRICE, catMood, catStates, lookOf, sizeOf } from '../../lib/cats';
+import { BOX_PRICE, catMood, lookOf, sizeOf, spreadCats } from '../../lib/cats';
 import { DAILY_BONUS_XP, addDays, formatLong, occurrencesOn } from '../../lib/logic';
 import { useApp } from '../../store';
 import { space } from '../../theme';
@@ -18,7 +18,7 @@ function greeting(hour: number) {
 }
 
 export default function Home() {
-  const { colors: c, data, today, doneIndex, level, streak, wallet } = useApp();
+  const { colors: c, data, today, doneIndex, level, streak, wallet, life } = useApp();
   const occ = useMemo(() => occurrencesOn(data.tasks, doneIndex, today, today), [data.tasks, doneIndex, today]);
   // Просроченные задачи прошлых дней (за последние 30 дней), чтобы их не потерять.
   const overdue = useMemo(() => {
@@ -29,7 +29,9 @@ export default function Home() {
     return list;
   }, [data.tasks, doneIndex, today]);
 
-  const cats = useMemo(() => catStates(data.completions, data.pets, new Date(), data.treats), [data.completions, data.pets, data.treats, today]);
+  const cats = life.states;
+  // Все котики игрока живут на задачах этого экрана (по несколько на задачу).
+  const spread = useMemo(() => spreadCats(data.pets, overdue.length + occ.length), [data.pets, overdue.length, occ.length]);
   const hungry = cats.filter((s) => catMood(s).level === 'hungry' || catMood(s).level === 'starving').length;
 
   const done = occ.filter((o) => o.done).length;
@@ -140,8 +142,8 @@ export default function Home() {
           <T v="label" style={{ color: c.danger }}>Просрочено · {overdue.length}</T>
           <Gap h={space.sm} />
           <View style={{ gap: space.sm }}>
-            {overdue.map((o) => (
-              <TaskCard key={`${o.task.id}-${o.dateKey}`} occ={o} />
+            {overdue.map((o, i) => (
+              <TaskCard key={`${o.task.id}-${o.dateKey}`} occ={o} cats={spread[i]} />
             ))}
           </View>
         </>
@@ -166,8 +168,8 @@ export default function Home() {
         </Card>
       ) : (
         <View style={{ gap: space.sm }}>
-          {occ.map((o) => (
-            <TaskCard key={`${o.task.id}-${o.dateKey}`} occ={o} />
+          {occ.map((o, i) => (
+            <TaskCard key={`${o.task.id}-${o.dateKey}`} occ={o} cats={spread[overdue.length + i]} />
           ))}
         </View>
       )}

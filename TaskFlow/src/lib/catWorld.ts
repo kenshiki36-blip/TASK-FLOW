@@ -6,7 +6,9 @@ import type { CatLook } from './catArt';
 
 /** Котик, который может переходить с задачи на задачу. */
 export interface CatActor {
+  /** Уникальный ключ котика на экране (полоска-дом + номер котика). */
   key: string;
+  petId: number;
   /** Полоска (задача), где котик живёт. */
   homeStrip: string;
   look: CatLook;
@@ -20,14 +22,14 @@ export interface StripHandle {
   id: string;
   /** Положение на экране по вертикали — чтобы находить соседей. */
   y: number;
-  /** Сколько ещё котиков поместится (на одной задаче — не больше двух). */
+  /** Сколько ещё котиков поместится. */
   room: () => number;
   /** Принять котика (он прилетает прыжком сверху). */
   receive: (a: CatActor) => void;
 }
 
 const strips = new Map<string, StripHandle>();
-/** Где сейчас находится котик полоски X (если в гостях). */
+/** Где сейчас находится котик (ключ котика → полоска), если он в гостях. */
 const location = new Map<string, string>();
 
 export const catWorld = {
@@ -40,12 +42,12 @@ export const catWorld = {
   get(id: string): StripHandle | undefined {
     return strips.get(id);
   },
-  setLocation(homeStrip: string, at: string) {
-    if (homeStrip === at) location.delete(homeStrip);
-    else location.set(homeStrip, at);
+  setLocation(a: Pick<CatActor, 'key' | 'homeStrip'>, at: string) {
+    if (a.homeStrip === at) location.delete(a.key);
+    else location.set(a.key, at);
   },
-  locationOf(homeStrip: string): string | undefined {
-    return location.get(homeStrip);
+  locationOf(actorKey: string): string | undefined {
+    return location.get(actorKey);
   },
   /** Ближайшая соседняя задача, где есть место (иногда — вторая по близости). */
   neighbor(id: string): StripHandle | null {

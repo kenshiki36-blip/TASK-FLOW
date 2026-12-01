@@ -19,7 +19,7 @@ import {
   occurrencesOn,
   todayKey,
 } from './lib/logic';
-import { BOX_PRICE, BREEDS, BoxResult, CAT_NAMES, ITEMS, TREAT_FOOD, TREAT_WATER, focusXp, pickCompanion, rollBox, spendableXp } from './lib/cats';
+import { BOX_PRICE, BREEDS, BoxResult, CAT_NAMES, CatState, ITEMS, catLife, TREAT_FOOD, TREAT_WATER, focusXp, pickCompanion, rollBox, spendableXp } from './lib/cats';
 import { playSound, setSoundsEnabled } from './lib/sound';
 import { updateWidget } from './widget/update';
 import { ensurePermissions, rescheduleAll } from './lib/notifications';
@@ -49,6 +49,8 @@ interface AppContextValue {
   updateSettings: (patch: Partial<Settings>) => Promise<void>;
   /** XP, который можно потратить на коробки с котиками. */
   wallet: number;
+  /** Сытость котиков и журнал «кого покормили за какую задачу». */
+  life: { states: CatState[]; fedBy: Map<string, number> };
   /** Открыть коробку; petId — id нового котика, если выпал котик. */
   openBox: () => Promise<{ result: BoxResult; petId: number | null } | null>;
   setPetGear: (id: number, field: 'outfit' | 'house', value: string | null) => Promise<void>;
@@ -424,6 +426,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       deleteCategory,
       updateSettings,
       wallet: spendableXp(data.totalXp, data.pets, data.boxSpent),
+      life: catLife(data.completions, data.pets, new Date(), data.treats),
       openBox,
       setPetGear,
       finishFocus,

@@ -3,6 +3,7 @@ import React, { useMemo, useState } from 'react';
 import { Alert, Pressable, Text, View } from 'react-native';
 import { usePicker } from '../../components/Pickers';
 import { TaskCard } from '../../components/TaskCard';
+import { spreadCats } from '../../lib/cats';
 import { Card, EmptyState, Gap, IconButton, Row, Screen, Segmented, T } from '../../components/ui';
 import {
   WEEKDAYS_SHORT,
@@ -109,8 +110,8 @@ export default function CalendarScreen() {
         </Card>
       ) : (
         <View style={{ gap: space.sm }}>
-          {selectedOcc.map((o) => (
-            <TaskCard key={`${o.task.id}-${o.dateKey}`} occ={o} onLongPress={() => askMove(o)} />
+          {selectedOcc.map((o, i) => (
+            <TaskCard key={`${o.task.id}-${o.dateKey}`} occ={o} cats={spreadCats(data.pets, selectedOcc.length)[i]} onLongPress={() => askMove(o)} />
           ))}
           <T v="small" style={{ textAlign: 'center', marginTop: 4 }}>Удерживайте задачу, чтобы перенести её на другую дату</T>
         </View>

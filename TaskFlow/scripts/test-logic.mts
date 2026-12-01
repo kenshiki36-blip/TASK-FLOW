@@ -197,7 +197,8 @@ test('рисунок котика: все позы всех пород без о
     { kind: 'walk' as const }, ...Array.from({ length: 8 }, (_, i) => ({ kind: 'walk' as const, phase: i / 8 })),
     { kind: 'sit' as const }, { kind: 'sit' as const, mouthOpen: true }, { kind: 'sit' as const, swat: true },
     ...Array.from({ length: 6 }, (_, i) => ({ kind: 'sit' as const, groom: i / 6 })),
-    { kind: 'lie' as const }, { kind: 'lie' as const, breath: 0.3 },
+    { kind: 'lie' as const }, { kind: 'lie' as const, breath: 0.3, eyeOpen: 0.5 },
+    { kind: 'curl' as const }, { kind: 'curl' as const, breath: 0.6, eyeOpen: 0.4 }, { kind: 'stretch' as const, t: 0.5, mouthOpen: true }, { kind: 'stretch' as const },
   ];
   for (const b of BREEDS) for (const look of b.looks) for (const p of poses) {
     const shapes = catShapes(look, p);
@@ -275,4 +276,20 @@ test('виджет: в SVG нет rgba (только #RRGGBB и прозрачн
   const svg = sceneSvg(BREEDS[0].looks[0], { kind: 'sit' }, 'astronaut', null, 92);
   assert.ok(!svg.includes('rgba'));
   assert.ok(svg.includes('fill-opacity') || svg.includes('stroke-opacity'));
+});
+
+import { catLife, fedKey, spreadCats } from '../src/lib/cats.ts';
+test('котики: ест самый голодный, все котики живут на задачах', () => {
+  const t = (h: number) => new Date(2026, 11, 1, h, 0, 0);
+  const cats = [pet(1), pet(2), pet(3)];
+  const comps = [comp(10, 'high', t(9)), comp(11, 'high', t(10)), comp(12, 'high', t(11))];
+  const life = catLife(comps, cats, t(12));
+  // Три задачи — каждый котик поел по разу (никто не остался голодным).
+  assert.deepEqual(life.states.map((s) => s.meals), [1, 1, 1]);
+  assert.equal(new Set([10, 11, 12].map((id) => life.fedBy.get(fedKey(id, '2026-11-30')))).size, 3);
+  // Раздача по задачам: 5 котиков на 2 задачи → 3 и 2; без задач — ничего.
+  assert.deepEqual(spreadCats([1, 2, 3, 4, 5], 2), [[1, 3, 5], [2, 4]]);
+  assert.deepEqual(spreadCats([1, 2], 0), []);
+  // Не больше 4 на задачу.
+  assert.equal(spreadCats(Array.from({ length: 12 }, (_, i) => i), 1)[0].length, 4);
 });

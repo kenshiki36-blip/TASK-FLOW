@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import React, { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { catForTask, lookOf, sizeOf } from '../lib/cats';
+import { PetCat, catForTask, fedKey, lookOf, sizeOf } from '../lib/cats';
 import { REPEAT_LABELS, XP_BY_PRIORITY, isSubtaskDone, subtaskProgress } from '../lib/logic';
 import type { Occurrence } from '../lib/types';
 import { useApp } from '../store';
@@ -9,8 +9,8 @@ import { PRIORITY_COLORS, radius, space } from '../theme';
 import { LiveCat, STRIP_H } from './LiveCat';
 import { Checkbox, Icon, ProgressBar, T } from './ui';
 
-export function TaskCard({ occ, onLongPress }: { occ: Occurrence; onLongPress?: () => void }) {
-  const { colors: c, data, toggleTask, toggleSubtask, isCompanion } = useApp();
+export function TaskCard({ occ, onLongPress, cats }: { occ: Occurrence; onLongPress?: () => void; cats?: PetCat[] }) {
+  const { colors: c, data, toggleTask, toggleSubtask, isCompanion, life } = useApp();
   const [expanded, setExpanded] = useState(false);
   const { task, dateKey, done, overdue } = occ;
   const category = data.categories.find((x) => x.id === task.categoryId);
@@ -19,7 +19,13 @@ export function TaskCard({ occ, onLongPress }: { occ: Occurrence; onLongPress?: 
   // Котик, который «гуляет» по задаче (у выполненной — тот, кого за неё покормили).
   const completion = done ? data.completions.find((x) => x.taskId === task.id && x.dateKey === dateKey) : undefined;
   const completedAt = completion?.completedAt;
-  const cat = catForTask(task.id, data.pets, completedAt);
+  // Котики на этой задаче: экран раздаёт всех котиков по задачам; если нет — один котик по номеру задачи.
+  const fallback = catForTask(task.id, data.pets, completedAt);
+  const shownCats = cats ?? (fallback ? [fallback] : []);
+  const cat = shownCats[0] ?? null;
+  // Кого покормили за эту задачу (ест самый голодный котик).
+  const fedId = done ? life.fedBy.get(fedKey(task.id, dateKey)) : undefined;
+  const fedCat = fedId != null ? data.pets.find((p) => p.id === fedId) : undefined;
   const star = isCompanion(task.id, dateKey);
   const xp = completion?.xp ?? XP_BY_PRIORITY[task.priority] * (star ? 2 : 1);
 
@@ -95,9 +101,11 @@ export function TaskCard({ occ, onLongPress }: { occ: Occurrence; onLongPress?: 
       {/* Живой котик над карточкой: гуляет, спит, играет */}
       {cat ? (
         <LiveCat
-          cat={{ look: lookOf(cat), outfit: cat.outfit, house: cat.house, size: sizeOf(cat), name: cat.name }}
+          cats={shownCats.map((p) => ({ petId: p.id, look: lookOf(p), outfit: p.outfit, house: p.house, size: sizeOf(p), name: p.name }))}
           animated={data.settings.liveCats}
-          label={done ? `${cat.name}: ням! 🐟💧` : cat.name} labelColor={done ? c.success : c.textFaint} />
+          label={done && fedCat ? `${fedCat.name}: ням! 🐟💧` : ''}
+          labelColor={c.success}
+        />
       ) : null}
     </View>
   );

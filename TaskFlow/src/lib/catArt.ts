@@ -21,8 +21,12 @@ export interface CatLook {
 
 export type Pose =
   | { kind: 'walk'; phase?: number; mouthOpen?: boolean }
-  | { kind: 'sit'; mouthOpen?: boolean; groom?: number; swat?: boolean }
-  | { kind: 'lie'; breath?: number };
+  | { kind: 'sit'; mouthOpen?: boolean; groom?: number; swat?: boolean; eyeOpen?: number }
+  | { kind: 'lie'; breath?: number; eyeOpen?: number }
+  /** Свернулся клубочком (сон). eyeOpen 0…1 — просыпается и открывает глаза. */
+  | { kind: 'curl'; breath?: number; eyeOpen?: number }
+  /** Потягивается: передние лапы вперёд, попа вверх. t 0…1 — насколько вытянулся. */
+  | { kind: 'stretch'; t?: number; mouthOpen?: boolean };
 
 export interface Shape {
   t: 'path' | 'ellipse' | 'circle';
@@ -70,6 +74,8 @@ export function catShapes(look: CatLook, pose: Pose = { kind: 'walk' }, outfit?:
   const ctx = ctxOf(look, outfit);
   if (pose.kind === 'sit') return sitShapes(ctx, pose);
   if (pose.kind === 'lie') return lieShapes(ctx, pose);
+  if (pose.kind === 'curl') return curlShapes(ctx, pose);
+  if (pose.kind === 'stretch') return stretchShapes(ctx, pose);
   return walkShapes(ctx, pose);
 }
 
@@ -148,7 +154,7 @@ function walkShapes(ctx: Ctx, pose: { phase?: number; mouthOpen?: boolean }): Sh
 
 // ---------- Сидит (мяукает, вылизывается, бьёт лапкой) ----------
 
-function sitShapes(ctx: Ctx, pose: { mouthOpen?: boolean; groom?: number; swat?: boolean }): Shape[] {
+function sitShapes(ctx: Ctx, pose: { mouthOpen?: boolean; groom?: number; swat?: boolean; eyeOpen?: number }): Shape[] {
   const { look, legW, legColor, pawColor } = ctx;
   const { coat, mark, fur, pattern } = look;
   const s: Shape[] = [];
@@ -189,7 +195,7 @@ function sitShapes(ctx: Ctx, pose: { mouthOpen?: boolean; groom?: number; swat?:
   wear(s, ctx, 'sit', 0);
   const hx = grooming ? 63.5 : 60.5;
   const hy = grooming ? 28 + Math.max(0, lick) * 0.8 : pose.mouthOpen ? 22.5 : 23.5;
-  head(s, ctx, hx, hy, { mouthOpen: pose.mouthOpen, eyesClosed: grooming, tongue: grooming && lick > 0.2 });
+  head(s, ctx, hx, hy, { mouthOpen: pose.mouthOpen, eyesClosed: grooming, eyeOpen: pose.eyeOpen, tongue: grooming && lick > 0.2 });
   headwear(s, ctx, hx, hy);
   if (grooming) {
     // Лапка поднята к мордочке и двигается — котик умывается.
@@ -201,7 +207,7 @@ function sitShapes(ctx: Ctx, pose: { mouthOpen?: boolean; groom?: number; swat?:
 
 // ---------- Лежит и спит ----------
 
-function lieShapes(ctx: Ctx, pose: { breath?: number }): Shape[] {
+function lieShapes(ctx: Ctx, pose: { breath?: number; eyeOpen?: number }): Shape[] {
   const { look, legW, legColor, pawColor } = ctx;
   const { coat, mark, fur, pattern } = look;
   const s: Shape[] = [];
@@ -220,8 +226,79 @@ function lieShapes(ctx: Ctx, pose: { breath?: number }): Shape[] {
     for (const [x, y, r] of spots) s.push(ell(x, y, r * 1.25, r, mark));
   }
   wear(s, ctx, 'lie', 0);
-  head(s, ctx, 71.5, 52.5, { eyesClosed: true });
-  headwear(s, ctx, 71.5, 52.5);
+  const lift = (pose.eyeOpen ?? 0) * 2.5;
+  head(s, ctx, 71.5, 52.5 - lift, { eyeOpen: pose.eyeOpen ?? 0 });
+  headwear(s, ctx, 71.5, 52.5 - lift);
+  return s;
+}
+
+// ---------- Клубочек (спит свернувшись) ----------
+
+function curlShapes(ctx: Ctx, pose: { breath?: number; eyeOpen?: number }): Shape[] {
+  const { look, pawColor } = ctx;
+  const { coat, mark, fur, pattern } = look;
+  const s: Shape[] = [];
+  const b = Math.sin(2 * Math.PI * (pose.breath ?? 0)) * 0.6;
+  const open = pose.eyeOpen ?? 0;
+  s.push(ell(37, 49.5 - b * 0.4, 13, 12.5 + b * 0.4, coat)); // бедро-«спинка»
+  s.push(ell(49, 50.5 - b * 0.5, 19, 12.5 + b * 0.5, coat)); // клубочек
+  if (fur === 'fluffy') s.push(path('M24 46 l-2.6 2 l2.6 0.6 l-2 2.4 l3 -0.4 Z', coat));
+  if (pattern === 'stripes') s.push(stroke('M34 39 q-2 4.5 -1 9.5 M42 38 q-2 5 -1 10.5 M50 38.5 q-2 5 -1 10 M58 41 q-1.5 4 -1 8', mark, 1.8));
+  if (pattern === 'spots') {
+    const spots: [number, number, number][] = [[32, 46, 1.5], [39, 43.5, 1.4], [46, 46, 1.6], [53, 44, 1.4], [59, 47.5, 1.3], [36, 53, 1.2], [50, 52, 1.3]];
+    for (const [x, y, r] of spots) s.push(ell(x, y, r * 1.25, r, mark));
+  }
+  wear(s, ctx, 'curl', 0);
+  // Хвост обнимает клубочек спереди, лапка под мордочкой.
+  pushTail(s, ctx, 'M27 57 C21 64 38 64.5 52 63.2 C59 62.6 63 62 66 60.5');
+  if (pattern === 'stripes') s.push(stroke('M38 63.6 l0.4 -2.6 M48 63.3 l0.3 -2.6', mark, 1.4));
+  const hy = 53 - open * 3;
+  s.push(ell(73.5, 60.6, 3.6, 2, pawColor));
+  head(s, ctx, 66.5, hy, { eyeOpen: open });
+  headwear(s, ctx, 66.5, hy);
+  return s;
+}
+
+// ---------- Потягивается ----------
+
+function stretchShapes(ctx: Ctx, pose: { t?: number; mouthOpen?: boolean }): Shape[] {
+  const { look, legW, legColor, pawColor } = ctx;
+  const { coat, mark, fur, pattern } = look;
+  const s: Shape[] = [];
+  const t = pose.t ?? 1;
+  const reach = 4 + 6 * t; // насколько вытянуты передние лапы
+  const low = 2 + 4 * t; // насколько опущена грудь
+  const far = shade(legColor, -0.18);
+  // Задние лапы прямые, попа вверху.
+  s.push(stroke('M34 40 C34.5 47 35 54 35.5 61', far, legW));
+  s.push(ell(36.5, 61.8, 3.4, 1.9, shade(pawColor, -0.18)));
+  // Дальняя передняя лапа вытянута по полу.
+  s.push(stroke(`M62 ${r1(46 + low)} C68 ${r1(55 + low * 0.3)} ${r1(74 + reach)} 60.5 ${r1(80 + reach)} 61`, far, legW));
+  s.push(ell(81 + reach, 61.6, 3.4, 1.9, shade(pawColor, -0.18)));
+  pushTail(s, ctx, `M23 33 C17 26 ${r1(17 + t)} 15 ${r1(23 + t * 2)} 10`);
+  s.push(
+    path(
+      `M20 37 C23 29 33 28.5 43 32.5 C53 37 ${r1(60)} ${r1(41 + low)} ${r1(69)} ${r1(43 + low)} L${r1(72)} ${r1(52 + low * 0.4)} C${r1(64)} ${r1(54 + low * 0.3)} 56 51 48 48.5 C38 46 30 46.5 24.5 45 C20 43 18.5 40 20 37 Z`,
+      coat,
+    ),
+  );
+  s.push(ell(27.5, 38.5, 7.5, 8.5, coat));
+  s.push(stroke('M26 41 C25.5 48 25 54 24.5 61', legColor, legW + 0.6));
+  s.push(ell(25, 61.6, 3.6, 2, pawColor));
+  s.push(stroke(`M66 ${r1(48 + low)} C72 ${r1(56 + low * 0.3)} ${r1(78 + reach)} 61 ${r1(85 + reach)} 61.3`, legColor, legW + 0.2));
+  s.push(ell(86 + reach, 61.8, 3.6, 2, pawColor));
+  if (pattern === 'stripes') s.push(stroke('M32 30.5 q-1 4.5 0.5 8.5 M39 31 q-1 5 0.5 9.5 M46 34 q-1 5 0.5 9 M53 38 q-1 4 0.3 8', mark, 1.8));
+  if (pattern === 'spots') {
+    const spots: [number, number, number][] = [[30, 34, 1.6], [37, 33, 1.5], [44, 37, 1.7], [51, 40, 1.4], [58, 44, 1.4], [40, 43, 1.3], [33, 41, 1.2]];
+    for (const [x, y, r] of spots) s.push(ell(x, y, r * 1.25, r, mark));
+  }
+  if (fur === 'fluffy') s.push(path('M68 44 C73 47 74 52 71 56 C68 53 67 48 68 44 Z', shade(coat, 0.14)));
+  if (pattern === 'tuxedo') s.push(path('M68 45 C72 48 73 52 71 56 C68 53 67 49 68 45 Z', WHITE));
+  wear(s, ctx, 'stretch', 0);
+  const hx = 76;
+  const hy = 44 + low * 0.6;
+  head(s, ctx, hx, hy, { mouthOpen: pose.mouthOpen, eyesClosed: !!pose.mouthOpen });
+  headwear(s, ctx, hx, hy);
   return s;
 }
 
@@ -233,7 +310,7 @@ function pushTail(s: Shape[], ctx: Ctx, d: string) {
   s.push(stroke(d, ctx.tailColor, w));
 }
 
-function head(s: Shape[], ctx: Ctx, hx: number, hy: number, o: { eyesClosed?: boolean; mouthOpen?: boolean; tongue?: boolean }) {
+function head(s: Shape[], ctx: Ctx, hx: number, hy: number, o: { eyesClosed?: boolean; eyeOpen?: number; mouthOpen?: boolean; tongue?: boolean }) {
   const { look, headColor } = ctx;
   const { coat, eye, ears, fur, pattern, mark } = look;
   if (ears === 'fold') {
@@ -255,11 +332,16 @@ function head(s: Shape[], ctx: Ctx, hx: number, hy: number, o: { eyesClosed?: bo
   if (pattern === 'stripes') s.push(stroke(`M${r1(hx - 1)} ${r1(hy - 5.6)} l0.4 2.6 M${r1(hx + 1.4)} ${r1(hy - 5.4)} l-0.2 2.4 M${r1(hx - 5.2)} ${r1(hy - 0.5)} l2.4 0.6`, mark, 1.1));
   if (pattern === 'tuxedo') s.push(ell(hx + 4.6, hy + 3.8, 2.6, 1.6, WHITE));
   const dark = isDark(headColor);
-  if (o.eyesClosed) {
+  const open = o.eyesClosed ? 0 : o.eyeOpen ?? 1;
+  if (open < 0.15) {
     s.push(stroke(`M${r1(hx + 1.2)} ${r1(hy - 0.6)} q1.4 1.3 2.8 0`, dark ? '#BDB8CC' : '#2A2433', 0.7));
   } else {
-    s.push(ell(hx + 2.6, hy - 0.6, 1.5, 1.25, eye));
-    s.push(ell(hx + 3, hy - 0.6, 0.45, 1.05, '#121016'));
+    // Глаз приоткрыт: ниже и уже, сверху «веко» цвета головы.
+    const ry = 1.25 * open;
+    const cy = hy - 0.6 + (1 - open) * 0.5;
+    s.push(ell(hx + 2.6, cy, 1.5, ry, eye));
+    s.push(ell(hx + 3, cy, 0.45, Math.max(0.2, 1.05 * open), '#121016'));
+    if (open < 1) s.push(stroke(`M${r1(hx + 1.1)} ${r1(cy - ry + 0.1)} h3`, dark ? '#BDB8CC' : '#2A2433', 0.5));
   }
   s.push(ell(hx + 8, hy + 1.6, 0.8, 0.6, fur === 'hairless' ? shade(coat, -0.3) : '#D9849A'));
   if (o.mouthOpen) {
@@ -354,6 +436,20 @@ const GARMENT: Record<PoseKind, { torso: (b: number) => string; full: (b: number
     sleeve: ell(64, 59.5, 5, 3.4, ''),
     collar: [66, 55],
     decor: [[48, 54], [56, 51], [61, 56], [52, 58]],
+  },
+  curl: {
+    torso: () => 'M46 39 C54 38.5 62 41 66 46 C69 51 68 57 64 60 C58 62.6 51 62.6 46 62 C42 56 42 45 46 39 Z',
+    full: () => [ell(35, 50.5, 13, 11, ''), ell(40, 52, 14, 10.5, '')],
+    sleeve: ell(73, 60.4, 3.2, 1.8, ''),
+    collar: [63, 55],
+    decor: [[50, 49], [57, 47], [60, 55], [52, 56]],
+  },
+  stretch: {
+    torso: () => 'M44 33 C54 38 62 44 70 46 L72 55 C64 57 56 52 48 49 C45 48 43 46 42 43 C41 39 42 35 44 33 Z',
+    full: () => [ell(27.5, 38.5, 7.5, 8.5, ''), path('M20 37 C23 29 33 28.5 44 33 L42 47 C35 46 29 46 24.5 45 C20 43 18.5 40 20 37 Z', '')],
+    sleeve: ell(66.5, 52, 4.5, 3.2, ''),
+    collar: [71, 48],
+    decor: [[52, 41], [59, 46], [66, 50], [48, 45]],
   },
 };
 
