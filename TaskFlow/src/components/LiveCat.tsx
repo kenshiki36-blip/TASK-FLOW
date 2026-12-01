@@ -461,6 +461,7 @@ export function LiveCat({ cat, label, labelColor, animated = true }: { cat: OwnC
       yarnTogether: async (a, b) => {
         // a слева, b справа, клубок между ними.
         const gap = Math.min(110, width - W(a) - W(b) - 10);
+        if (gap < 40) return duo.greet(a, b);
         const left = rand(0, Math.max(0, width - W(a) - W(b) - gap));
         await Promise.all([moveTo(a, left), moveTo(b, left + W(a) + gap)]);
         face(a, 1);

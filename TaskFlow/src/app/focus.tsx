@@ -46,6 +46,8 @@ export default function FocusScreen() {
   useEffect(() => {
     if (phase !== 'running') return;
     const iv = setInterval(() => {
+      // Пока приложение свёрнуто — ничего не засчитываем: при возвращении проверим, не отвлёкся ли.
+      if (leftAt.current !== null || AppState.currentState !== 'active') return;
       const rest = Math.max(0, Math.round((endAt.current - Date.now()) / 1000));
       setLeft(rest);
       setBreath((b) => (b + 1) % 8);
@@ -68,6 +70,7 @@ export default function FocusScreen() {
         const away = (Date.now() - leftAt.current) / 1000;
         leftAt.current = null;
         if (away > GRACE_SEC) {
+          phaseRef.current = 'distracted';
           setPhase('distracted');
           setLeft(minutes * 60);
         }

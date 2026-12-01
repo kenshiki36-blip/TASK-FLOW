@@ -476,12 +476,13 @@ export async function importAll(data: unknown): Promise<void> {
   if ((b.schema ?? 0) > SCHEMA_VERSION) throw new Error('Копия сделана более новой версией приложения. Сначала обновите приложение.');
   const db = await getDb();
   await db.withTransactionAsync(async () => {
+    // Сначала очищаем всё, чтобы от старых данных ничего не осталось (даже таблицы, которых нет в файле).
+    for (const t of [...BACKUP_TABLES].reverse()) await db.runAsync(`DELETE FROM ${t}`);
     for (const t of BACKUP_TABLES) {
       const rows = b.tables![t];
       if (!Array.isArray(rows)) continue;
       // Берём только настоящие столбцы таблицы — лишнее из файла игнорируется.
       const cols = (await db.getAllAsync<{ name: string }>(`PRAGMA table_info(${t})`)).map((c) => c.name);
-      await db.runAsync(`DELETE FROM ${t}`);
       for (const row of rows) {
         const keys = Object.keys(row).filter((k) => cols.includes(k));
         if (!keys.length) continue;
@@ -490,6 +491,12 @@ export async function importAll(data: unknown): Promise<void> {
           ...keys.map((k) => row[k] as SQLite.SQLiteBindValue),
         );
       }
+    }
+    // В старой копии могло не быть котиков — без них задачи остались бы пустыми.
+    const n = await db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM cats');
+    if (!n || n.n === 0) {
+      await db.runAsync("INSERT INTO cats (breed, variant, name, cost, created_at) VALUES ('domestic', 0, 'Мурка', 0, '')");
+      await db.runAsync("INSERT INTO cats (breed, variant, name, cost, created_at) VALUES ('domestic', 1, 'Барсик', 0, '')");
     }
   });
 }

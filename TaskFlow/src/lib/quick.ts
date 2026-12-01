@@ -99,7 +99,7 @@ export function parseQuick(input: string, today: string, categories: Category[] 
     if (hh < 24 && Number(mm) < 60) time = `${pad(hh)}:${mm}`;
   }
   if (!time) {
-    m = take(/\sв\s(\d{1,2})(?:\s?час(?:а|ов)?)?(?=\s)/);
+    m = take(/\sв\s(\d{1,2})(?:\s?час(?:а|ов)?)?(?=\s)(?!\s*(?:январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр|октябр|ноябр|декабр))/);
     if (m && Number(m[1]) < 24) time = `${pad(Number(m[1]))}:00`;
   }
   if (!time) {

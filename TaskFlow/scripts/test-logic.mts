@@ -264,3 +264,15 @@ test('быстрое добавление: дата, время, приорит�
   r = parseQuick('встреча в понедельник', today);
   assert.equal(r.dateKey, today);
 });
+
+test('быстрое добавление: «в 5 декабря» — это дата, а не время', () => {
+  const r = parseQuick('сдать отчёт в 5 декабря', '2026-11-30');
+  assert.deepEqual([r.title, r.dateKey, r.time], ['Сдать отчёт', '2026-12-05', null]);
+});
+
+import { sceneSvg } from '../src/lib/catArt.ts';
+test('виджет: в SVG нет rgba (только #RRGGBB и прозрачность)', () => {
+  const svg = sceneSvg(BREEDS[0].looks[0], { kind: 'sit' }, 'astronaut', null, 92);
+  assert.ok(!svg.includes('rgba'));
+  assert.ok(svg.includes('fill-opacity') || svg.includes('stroke-opacity'));
+});

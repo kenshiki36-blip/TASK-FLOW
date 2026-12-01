@@ -10,7 +10,7 @@ import { exportAll } from './db';
 export async function shareBackup(): Promise<void> {
   const data = await exportAll();
   const stamp = data.createdAt.slice(0, 10);
-  const file = new File(Paths.cache, `TaskFlow-копия-${stamp}.json`);
+  const file = new File(Paths.cache, `TaskFlow-backup-${stamp}.json`);
   if (file.exists) file.delete();
   file.create();
   await file.write(JSON.stringify(data));

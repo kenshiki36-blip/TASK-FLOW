@@ -182,12 +182,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => setSoundsEnabled(data.settings.sounds), [data.settings.sounds]);
 
   // Каждый день котик-спутник выбирает одну задачу на сегодня (двойной XP).
+  const pickingCompanion = useRef<string | null>(null);
   useEffect(() => {
-    if (!ready || data.settings.companion?.date === today) return;
+    if (!ready || data.settings.companion?.date === today || pickingCompanion.current === today) return;
     const occ = occurrencesOn(data.tasks, buildCompletionIndex(data.completions), today, today);
     const id = pickCompanion(occ);
     if (id == null) return;
-    db.saveSetting('companion', { date: today, taskId: id }).then(() => reload());
+    pickingCompanion.current = today;
+    db.saveSetting('companion', { date: today, taskId: id })
+      .then(() => reload())
+      .finally(() => (pickingCompanion.current = null));
   }, [ready, today, data.tasks, data.completions, data.settings.companion, reload]);
 
   // При смене дня обновляем уведомления (утреннее, о невыполненных и т. д.).

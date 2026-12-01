@@ -569,8 +569,14 @@ export function sceneShapes(look: CatLook, pose: Pose = { kind: 'walk' }, outfit
 /** Котик как строка SVG (для виджета на главном экране и предпросмотра). */
 export function sceneSvg(look: CatLook, pose?: Pose, outfit?: string | null, house?: string | null, width = 100): string {
   const kebab = (k: string) => k.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase());
+  const attr = (k: string, v: string | number): string => {
+    const m = typeof v === 'string' ? /^rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)$/.exec(v) : null;
+    if (!m) return `${kebab(k)}="${v}"`;
+    const hex = '#' + [m[1], m[2], m[3]].map((n) => Number(n).toString(16).padStart(2, '0')).join('');
+    return `${kebab(k)}="${hex}" ${kebab(k)}-opacity="${m[4]}"`;
+  };
   const body = sceneShapes(look, pose, outfit, house)
-    .map((sh) => `<${sh.t} ${Object.entries(sh.a).map(([k, v]) => `${kebab(k)}="${v}"`).join(' ')}/>`)
+    .map((sh) => `<${sh.t} ${Object.entries(sh.a).map(([k, v]) => attr(k, v)).join(' ')}/>`)
     .join('');
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${Math.round(width * 0.7)}" viewBox="0 0 100 70">${body}</svg>`;
 }

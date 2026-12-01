@@ -17,10 +17,11 @@ export function TaskCard({ occ, onLongPress }: { occ: Occurrence; onLongPress?: 
   const progress = subtaskProgress(task, dateKey);
   const doneSubs = task.subtasks.filter((s) => isSubtaskDone(task, s.doneDate, dateKey)).length;
   // Котик, который «гуляет» по задаче (у выполненной — тот, кого за неё покормили).
-  const completedAt = done ? data.completions.find((x) => x.taskId === task.id && x.dateKey === dateKey)?.completedAt : undefined;
+  const completion = done ? data.completions.find((x) => x.taskId === task.id && x.dateKey === dateKey) : undefined;
+  const completedAt = completion?.completedAt;
   const cat = catForTask(task.id, data.pets, completedAt);
   const star = isCompanion(task.id, dateKey);
-  const xp = XP_BY_PRIORITY[task.priority] * (star ? 2 : 1);
+  const xp = completion?.xp ?? XP_BY_PRIORITY[task.priority] * (star ? 2 : 1);
 
   return (
     <View style={{ paddingTop: cat ? STRIP_H : 0 }}>
