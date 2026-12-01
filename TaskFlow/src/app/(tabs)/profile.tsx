@@ -14,7 +14,8 @@ import { radius, space } from '../../theme';
 const BEFORE_OPTIONS = [0, 5, 15, 30, 60];
 
 export default function ProfileScreen() {
-  const { colors: c, data, level, streak, updateSettings, deleteCategory, restoreBackup } = useApp();
+  const { colors: c, data, level, streak, updateSettings, deleteCategory, restoreBackup, applyPromo, revokePromo } = useApp();
+  const [promo, setPromo] = useState('');
   const [backupBusy, setBackupBusy] = useState(false);
   const [name, setName] = useState(data.settings.userName);
   const [creatingCat, setCreatingCat] = useState(false);
@@ -124,6 +125,56 @@ export default function ProfileScreen() {
         <T v="small" style={{ marginTop: 4 }}>
           Выключи, чтобы сосредоточиться: котики будут тихо спать на задачах и не будут бегать и ходить в гости.
         </T>
+      </Card>
+
+      <Gap />
+      <T v="label">Промокод</T>
+      <Gap h={space.sm} />
+      <Card style={{ gap: space.sm }}>
+        <TextInput
+          value={promo}
+          onChangeText={setPromo}
+          placeholder="Введите код"
+          placeholderTextColor={c.textFaint}
+          autoCapitalize="none"
+          autoCorrect={false}
+          style={{ color: c.text, fontSize: 15, backgroundColor: c.surface2, borderRadius: radius.md, padding: space.md }}
+        />
+        <Button
+          title="Активировать"
+          icon="key-outline"
+          disabled={!promo.trim()}
+          onPress={async () => {
+            const r = await applyPromo(promo);
+            if (!r) {
+              Alert.alert('Неверный код', 'Такого промокода нет.');
+              return;
+            }
+            setPromo('');
+            Alert.alert(
+              'Промокод активирован! 🎉',
+              r.cats || r.items ? `Получено котиков: ${r.cats}, вещей: ${r.items}. Загляни в «Мои котики».` : 'У тебя уже есть все котики и вещи.',
+            );
+          }}
+        />
+        {data.promo ? (
+          <>
+            <T v="small">
+              Промокод выдал котиков: {data.promo.petIds.length}, вещей: {data.promo.items.length}.
+            </T>
+            <Button
+              title="Откатить промокод"
+              icon="arrow-undo-outline"
+              kind="danger"
+              onPress={() =>
+                Alert.alert('Откатить промокод?', 'Котики и вещи, полученные по промокоду, исчезнут. Всё, что получено честно, останется.', [
+                  { text: 'Отмена', style: 'cancel' },
+                  { text: 'Откатить', style: 'destructive', onPress: () => revokePromo() },
+                ])
+              }
+            />
+          </>
+        ) : null}
       </Card>
 
       <Gap />

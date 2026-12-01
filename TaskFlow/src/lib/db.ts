@@ -194,6 +194,13 @@ export interface Snapshot {
   /** Сколько XP потрачено на коробки (новым способом, через журнал). */
   boxSpent: number;
   treats: Treat[];
+  /** Что выдал промокод (чтобы можно было всё откатить), или null. */
+  promo: PromoGrant | null;
+}
+
+export interface PromoGrant {
+  petIds: number[];
+  items: string[];
 }
 
 export async function loadAll(): Promise<Snapshot> {
@@ -232,6 +239,7 @@ export async function loadAll(): Promise<Snapshot> {
   }
 
   const settings: Settings = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
+  let promo: PromoGrant | null = null;
   for (const r of settingRows) {
     try {
       const v = JSON.parse(r.value);
@@ -241,6 +249,7 @@ export async function loadAll(): Promise<Snapshot> {
       else if (r.key === 'liveCats') settings.liveCats = !!v;
       else if (r.key === 'sounds') settings.sounds = !!v;
       else if (r.key === 'companion') settings.companion = v && typeof v.taskId === 'number' ? v : null;
+      else if (r.key === 'promo' && v && Array.isArray(v.petIds) && Array.isArray(v.items)) promo = v;
     } catch {
       // повреждённое значение — оставляем значение по умолчанию
     }
@@ -288,6 +297,7 @@ export async function loadAll(): Promise<Snapshot> {
     items: itemRows.map((i) => i.id),
     boxSpent: boxRow?.total ?? 0,
     treats: treatRows.map((t) => ({ at: t.created_at, food: t.food, water: t.water })),
+    promo,
   };
 }
 
@@ -481,6 +491,49 @@ export async function importAll(data: unknown): Promise<void> {
         );
       }
     }
+  });
+}
+
+// ---------- Промокод ----------
+
+/**
+ * Выдать все породы и все вещи, которых ещё нет. Что именно выдано —
+ * запоминается, чтобы потом откатить ровно это (своё, полученное честно, не трогаем).
+ */
+export async function grantAll(cats: { breed: string; name: string }[], items: string[]): Promise<PromoGrant> {
+  const db = await getDb();
+  const now = new Date().toISOString();
+  const prevRow = await db.getFirstAsync<{ value: string }>("SELECT value FROM settings WHERE key = 'promo'");
+  const prev: PromoGrant = prevRow ? JSON.parse(prevRow.value) : { petIds: [], items: [] };
+  const added: PromoGrant = { petIds: [...prev.petIds], items: [...prev.items] };
+  await db.withTransactionAsync(async () => {
+    for (const c of cats) {
+      const r = await db.runAsync('INSERT INTO cats (breed, variant, name, cost, created_at) VALUES (?, 0, ?, 0, ?)', c.breed, c.name, now);
+      added.petIds.push(r.lastInsertRowId);
+    }
+    for (const id of items) {
+      const r = await db.runAsync('INSERT OR IGNORE INTO items (id, created_at) VALUES (?, ?)', id, now);
+      if (r.changes > 0) added.items.push(id);
+    }
+    await db.runAsync("INSERT OR REPLACE INTO settings (key, value) VALUES ('promo', ?)", JSON.stringify(added));
+  });
+  return added;
+}
+
+/** Откатить промокод: убрать выданных котиков и вещи, снять эти вещи с котиков. */
+export async function revokePromo(): Promise<void> {
+  const db = await getDb();
+  const row = await db.getFirstAsync<{ value: string }>("SELECT value FROM settings WHERE key = 'promo'");
+  if (!row) return;
+  const g: PromoGrant = JSON.parse(row.value);
+  await db.withTransactionAsync(async () => {
+    for (const id of g.petIds) await db.runAsync('DELETE FROM cats WHERE id = ?', id);
+    for (const it of g.items) {
+      await db.runAsync('DELETE FROM items WHERE id = ?', it);
+      await db.runAsync('UPDATE cats SET outfit = NULL WHERE outfit = ?', it);
+      await db.runAsync('UPDATE cats SET house = NULL WHERE house = ?', it);
+    }
+    await db.runAsync("DELETE FROM settings WHERE key = 'promo'");
   });
 }
 

@@ -19,7 +19,7 @@ import {
   occurrencesOn,
   todayKey,
 } from './lib/logic';
-import { BOX_PRICE, BoxResult, TREAT_FOOD, TREAT_WATER, focusXp, pickCompanion, rollBox, spendableXp } from './lib/cats';
+import { BOX_PRICE, BREEDS, BoxResult, CAT_NAMES, ITEMS, TREAT_FOOD, TREAT_WATER, focusXp, pickCompanion, rollBox, spendableXp } from './lib/cats';
 import { playSound, setSoundsEnabled } from './lib/sound';
 import { updateWidget } from './widget/update';
 import { ensurePermissions, rescheduleAll } from './lib/notifications';
@@ -58,6 +58,9 @@ interface AppContextValue {
   isCompanion: (taskId: number, dateKey: string) => boolean;
   /** Заменить все данные данными из резервной копии. */
   restoreBackup: (data: unknown) => Promise<void>;
+  /** Ввести промокод. Возвращает, сколько выдано, или null, если код неверный. */
+  applyPromo: (code: string) => Promise<{ cats: number; items: number } | null>;
+  revokePromo: () => Promise<void>;
   renamePet: (id: number, name: string) => Promise<void>;
 }
 
@@ -72,7 +75,11 @@ const EMPTY: db.Snapshot = {
   items: [],
   boxSpent: 0,
   treats: [],
+  promo: null,
 };
+
+/** Секретный код: выдаёт все породы и вещи (можно откатить в Профиле). */
+const PROMO_CODE = 'ermyrza';
 
 const AppContext = createContext<AppContextValue | null>(null);
 
@@ -366,6 +373,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [reload],
   );
 
+  const applyPromo = useCallback(
+    async (code: string) => {
+      if (code.trim().toLowerCase() !== PROMO_CODE) return null;
+      const cur = dataRef.current;
+      const owned = new Set(cur.pets.map((p) => p.breed));
+      const ownedItems = new Set(cur.items);
+      const cats = BREEDS.filter((b) => !owned.has(b.id)).map((b, i) => ({ breed: b.id, name: CAT_NAMES[(i * 5) % CAT_NAMES.length] }));
+      const items = ITEMS.filter((i) => !ownedItems.has(i.id)).map((i) => i.id);
+      await db.grantAll(cats, items);
+      haptic('success');
+      playSound('meow');
+      await reload();
+      return { cats: cats.length, items: items.length };
+    },
+    [reload],
+  );
+
+  const revokePromo = useCallback(async () => {
+    await db.revokePromo();
+    haptic('light');
+    await reload();
+  }, [reload]);
+
   const dismissCelebration = useCallback(() => setCelebrations((c) => c.slice(1)), []);
 
   const value = useMemo<AppContextValue>(() => {
@@ -395,9 +425,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       finishFocus,
       isCompanion,
       restoreBackup,
+      applyPromo,
+      revokePromo,
       renamePet,
     };
-  }, [data, ready, error, today, celebrations, dismissCelebration, saveTask, deleteTask, moveTask, toggleTask, toggleSubtask, addCategory, deleteCategory, updateSettings, openBox, setPetGear, renamePet, finishFocus, isCompanion, restoreBackup]);
+  }, [data, ready, error, today, celebrations, dismissCelebration, saveTask, deleteTask, moveTask, toggleTask, toggleSubtask, addCategory, deleteCategory, updateSettings, openBox, setPetGear, renamePet, finishFocus, isCompanion, restoreBackup, applyPromo, revokePromo]);
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }
